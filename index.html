@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Orbitoy space sandbox</title>
+<meta name="claude:search" content="Orbitoy is a 2D space sandbox game with real N-body gravity where you create planets, moons, stars, black holes, wormholes and spaceships and watch them orbit, collide, shatter and evolve. Every object is drawn as a soft, inflated toy with glossy lighting from the nearest star. It plays like a gravity simulator or universe sandbox, with scenarios, a pilotable ship, habitable zones, a spacetime grid and discoveries to unlock.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#04060d;--glass:rgba(13,17,33,.78);--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);--ink:#eef1fa;--mut:#9aa3bf;--dim:#646d8c;--acc:#ff7a59;--acc2:#ffab92;--accbg:rgba(255,122,89,.16);--sky:#6cc4ff;--ok:#6be38a;--warn:#ffd166;--bad:#ff6b7d}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,"Segoe UI",system-ui,sans-serif;font-feature-settings:"cv11","ss01";overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#cv{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+#cv.grab{cursor:grab}#cv.grabbing{cursor:grabbing}#cv.ptr{cursor:pointer}
+.pf{background:var(--glass);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.45);-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2)}
+button{font:inherit;font-weight:500;color:inherit;border:1px solid transparent;cursor:pointer;background:rgba(255,255,255,.045);border-radius:9px;min-height:38px;min-width:38px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:background .12s,border-color .12s,color .12s;white-space:nowrap}
+button:hover{background:rgba(255,255,255,.1)}
+button:active{background:rgba(255,255,255,.14)}
+button.on{background:var(--accbg);border-color:rgba(255,122,89,.55);color:var(--acc2)}
+button.ic{padding:0;width:38px}
+button svg{width:20px;height:20px;flex:none}
+button.danger{background:rgba(255,107,125,.12);color:#ff9aa7;border-color:rgba(255,107,125,.35)}
+button.danger:hover{background:rgba(255,107,125,.22)}
+:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+input,select,textarea{font:inherit;font-size:16px;color:var(--ink)}
+input[type=range]{width:100%;accent-color:var(--acc);height:26px}
+select,input[type=text],textarea{background:rgba(0,0,0,.28);border:1px solid var(--line2);border-radius:8px;padding:7px 10px}
+textarea{width:100%;min-height:90px;resize:vertical;font-size:13px;-webkit-user-select:text;user-select:text}
+input[type=text]{-webkit-user-select:text;user-select:text}
+
+#top{position:fixed;top:10px;left:10px;right:10px;display:flex;gap:8px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;pointer-events:none;z-index:5}
+#top>*{pointer-events:auto}
+.grp{display:flex;gap:4px;align-items:center;padding:5px;flex-wrap:wrap}
+#logo{display:flex;align-items:center;gap:9px;padding:6px 14px 6px 9px;font-weight:600;font-size:17px;letter-spacing:-.01em;min-height:50px}
+#logo svg{width:28px;height:28px}
+#clock{min-width:84px;text-align:center;font-weight:500;color:var(--mut);font-variant-numeric:tabular-nums;padding:0 6px;font-size:13px}
+#spd{min-width:50px;font-variant-numeric:tabular-nums}
+#tools,#views{position:fixed;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:3px;padding:5px;z-index:4}
+#tools{left:10px}#views{right:10px}
+#tools button,#views button{width:42px;height:42px;padding:0;border-radius:9px}
+#tools button svg,#views button svg{width:21px;height:21px}
+.sep{height:1px;background:var(--line);margin:3px 6px}
+#stats{position:fixed;left:66px;top:var(--toph,74px);font-size:12px;color:var(--mut);pointer-events:none;z-index:3;line-height:1.5;text-shadow:0 1px 3px #000;font-variant-numeric:tabular-nums}
+#stats b{color:var(--ink);font-weight:500}
+#hint{position:fixed;left:50%;transform:translateX(-50%);bottom:var(--dockh,150px);margin-bottom:8px;font-size:12.5px;color:var(--mut);background:rgba(8,11,24,.7);border:1px solid var(--line);padding:5px 12px;border-radius:8px;pointer-events:none;z-index:3;text-align:center;max-width:calc(100% - 140px)}
+#hint b{color:var(--ink);font-weight:600}
+#dock{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);width:min(880px,calc(100% - 140px));padding:8px 10px 10px;z-index:4}
+#cats{display:flex;gap:2px;overflow-x:auto;padding:0 0 8px;margin-bottom:8px;border-bottom:1px solid var(--line);scrollbar-width:none}
+#cats::-webkit-scrollbar{display:none}
+#cats button{min-height:30px;border-radius:7px;font-size:13px;padding:0 11px;background:none;color:var(--mut)}
+#cats button:hover{color:var(--ink);background:rgba(255,255,255,.06)}
+#cats button.on{color:var(--ink);background:rgba(255,255,255,.09);border-color:transparent}
+#items{display:flex;gap:4px;overflow-x:auto;padding:2px;scrollbar-width:thin;scroll-snap-type:x proximity}
+#items button{flex:none;flex-direction:column;gap:2px;width:82px;height:88px;padding:4px 2px 6px;border-radius:10px;font-size:11.5px;font-weight:500;line-height:1.15;white-space:normal;scroll-snap-align:start;color:var(--mut);background:rgba(255,255,255,.025)}
+#items button:hover{color:var(--ink)}
+#items button.on{background:var(--accbg);color:var(--ink)}
+#items canvas{width:58px;height:58px;pointer-events:none}
+#dctl{display:flex;gap:10px;align-items:center;padding-top:8px;flex-wrap:wrap}
+#dctl label{display:flex;align-items:center;gap:8px;flex:1 1 200px;color:var(--mut);font-size:13px}
+#mmv{min-width:44px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+#dctl button{min-height:32px;font-size:13px}
+#mini{position:fixed;left:10px;bottom:10px;width:150px;height:150px;padding:5px;z-index:3}
+#mini canvas{width:100%;height:100%;border-radius:9px;display:block;cursor:pointer}
+#insp{position:fixed;right:70px;top:calc(var(--toph,74px) + 10px);width:300px;max-height:calc(100% - var(--toph,74px) - var(--dockh,150px) - 20px);overflow:auto;padding:14px;z-index:6;scrollbar-width:thin}
+#insp[hidden]{display:none}
+.ih{display:flex;gap:10px;align-items:center;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.ih canvas{width:60px;height:60px;flex:none}
+.ih>div{flex:1}
+#iname{width:100%;font-weight:600;font-size:16px;padding:4px 8px;background:transparent;border-color:transparent}
+#iname:hover,#iname:focus{border-color:var(--line2);background:rgba(0,0,0,.25)}
+#itype{color:var(--mut);font-size:12.5px;margin:2px 0 0 9px}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:13px;margin:6px 0 12px}
+.kv dt{color:var(--mut)}.kv dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sl{display:grid;grid-template-columns:52px minmax(0,1fr) 58px;align-items:center;gap:8px;font-size:12.5px;color:var(--mut)}
+.sl span:last-child{text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+.ibtn{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-top:10px}
+.ibtn button{font-size:12.5px;padding:0 4px;min-height:34px;background:rgba(255,255,255,.06)}
+.good{color:var(--ok)}.meh{color:var(--warn)}.badc{color:var(--bad)}
+#toasts{position:fixed;top:calc(var(--toph,74px) + 4px);left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;z-index:7;pointer-events:none;width:min(520px,calc(100% - 140px))}
+.toast{background:rgba(13,17,33,.9);border:1px solid var(--line);border-left:3px solid var(--sky);border-radius:8px;padding:7px 14px;font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.45);transition:opacity .5s,transform .5s;text-align:center;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.toast.ach{border-left-color:var(--warn)}
+.toast.ach::before{content:"Discovery · ";color:var(--warn);font-weight:600}
+.toast.big{border-left-color:var(--acc);font-weight:500}
+.toast.out{opacity:0;transform:translateY(-8px)}
+#hud{position:fixed;top:calc(var(--toph,74px) + 4px);left:50%;transform:translateX(-50%);padding:7px 16px;font-size:13px;z-index:5;text-align:center;display:none;pointer-events:none;font-variant-numeric:tabular-nums;border-radius:9px}
+#hud b{color:var(--ink);font-weight:600}
+#modal{position:fixed;inset:0;background:rgba(2,3,10,.62);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
+#modal[hidden]{display:none}
+.mbox{width:min(720px,100%);max-height:calc(100% - 20px);overflow:auto;padding:22px 24px 20px;position:relative;background:rgba(13,17,33,.94)}
+.mbox h2{margin:0 0 4px;font-size:22px;line-height:1.15;font-weight:600;letter-spacing:-.01em}
+.mbox h3{margin:20px 0 8px;font-size:11.5px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.08em}
+.mbox p{margin:6px 0;color:var(--mut);max-width:64ch}
+.mx{position:absolute;right:14px;top:14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;margin-top:12px}
+.card{display:flex;flex-direction:column;align-items:flex-start;text-align:left;white-space:normal;height:auto;min-height:0;padding:12px 14px;border-radius:10px;gap:3px;background:rgba(255,255,255,.035);border-color:var(--line)}
+.card:hover{border-color:var(--line2)}
+.card b{font-weight:600;font-size:14px}
+.card span{font-size:12.5px;color:var(--mut);line-height:1.35;font-weight:400}
+.card.on{color:var(--ink)}
+.card.on span{color:var(--mut)}
+.keys{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:2px 18px;font-size:13px}
+.keys div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid var(--line);padding:5px 0}
+kbd{font:500 11.5px Inter,sans-serif;background:rgba(255,255,255,.07);border:1px solid var(--line2);border-radius:5px;padding:1px 6px;white-space:nowrap}
+.set{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:10px 16px;align-items:center;font-size:14px}
+.set label{color:var(--mut)}
+.sw{justify-self:start;min-height:34px}
+.ach{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:12px}
+.medal{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.025);border:1px solid var(--line);opacity:.5}
+.medal.got{opacity:1;background:rgba(255,255,255,.05)}
+.medal i{width:34px;height:34px;border-radius:50%;flex:none;background:radial-gradient(circle at 35% 30%,#fff 0 6%,#8b93b2 35%,#3b4262 80%)}
+.medal.got i{background:radial-gradient(circle at 35% 30%,#fff 0 6%,#ffd98a 35%,#c9781a 82%)}
+.medal b{display:block;font-weight:600;font-size:13.5px}
+.medal span{font-size:12px;color:var(--mut);line-height:1.3}
+.slots{display:grid;gap:6px;margin-top:8px}
+.slot{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.slot div{flex:1 1 160px;font-size:13px}
+.slot small{color:var(--mut);display:block}
+.slot button{min-height:32px;font-size:13px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+#pad{display:none}
+body.flight-out #pad{display:none!important}
+@media (pointer:coarse){
+ body.flight #pad{display:flex;position:fixed;left:8px;right:8px;bottom:calc(var(--lb) + 6px);justify-content:space-between;align-items:flex-end;z-index:9;pointer-events:none}
+ #pad>div{display:flex;gap:8px;padding:8px;pointer-events:auto}
+ #pad button{width:64px;height:64px;border-radius:14px;font-size:13px;font-weight:600;background:rgba(255,255,255,.07);touch-action:none}
+ #pad button.on{background:var(--accbg)}
+ #pad svg{width:26px;height:26px}
+}
+@media (pointer:coarse) and (max-width:420px){#pad>div{gap:5px;padding:5px}#pad button{width:54px;height:58px;font-size:12px}}
+
+/* ---------- flight mode ---------- */
+:root{--lb:min(7vh,60px)}
+#top,#tools,#views,#dock,#mini,#stats,#hint{transition:translate .65s cubic-bezier(.7,0,.25,1),opacity .45s}
+body.flight #top,body.flight #tools,body.flight #views,body.flight #dock,body.flight #mini,body.flight #stats,body.flight #hint{opacity:0;pointer-events:none}
+body.flight #top>*{pointer-events:none}
+body.flight #top{translate:0 -170%}
+body.flight #tools{translate:-170% 0}
+body.flight #views{translate:170% 0}
+body.flight #dock{translate:0 170%}
+body.flight #mini{translate:-170% 0}
+body.flight #insp{display:none}
+body.flight-out #top,body.flight-out #tools,body.flight-out #views,body.flight-out #dock,body.flight-out #mini,body.flight-out #stats,body.flight-out #hint{transition-delay:.55s}
+.lb{position:fixed;left:0;right:0;height:var(--lb);background:#000;z-index:7;pointer-events:none;transition:transform .9s cubic-bezier(.7,0,.2,1)}
+#lbt{top:0;transform:translateY(-101%)}#lbb{bottom:0;transform:translateY(101%)}
+body.flight #lbt,body.flight #lbb{transform:none}
+body.flight-out #lbt{transform:translateY(-101%);transition-delay:.5s}body.flight-out #lbb{transform:translateY(101%);transition-delay:.5s}
+#flight{position:fixed;inset:0;z-index:8;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .3s,visibility 0s .3s}
+body.flight #flight{opacity:1;visibility:visible;transition:opacity .7s .7s}
+body.flight-out #flight{opacity:0;transition:opacity .25s}
+#flight button{pointer-events:auto}
+.brk{position:absolute;width:24px;height:24px;border:0 solid rgba(200,225,255,.32)}
+.brk.tl{left:14px;top:calc(var(--lb) + 12px);border-width:2px 0 0 2px}.brk.tr{right:14px;top:calc(var(--lb) + 12px);border-width:2px 2px 0 0}
+.brk.bl{left:14px;bottom:calc(var(--lb) + 12px);border-width:0 0 2px 2px}.brk.br{right:14px;bottom:calc(var(--lb) + 12px);border-width:0 2px 2px 0}
+#fx{position:absolute;right:26px;top:calc(var(--lb) + 22px);width:44px;height:44px;border-radius:50%;background:rgba(255,107,125,.14);border:1px solid rgba(255,107,125,.5);color:#ffb3bd;padding:0}
+#fx:hover{background:rgba(255,107,125,.3)}
+#fx svg{width:20px;height:20px}
+#finst{position:absolute;left:26px;bottom:calc(var(--lb) + 22px);width:232px;padding:12px 14px}
+.fh{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--sky);font-weight:600;margin-bottom:8px;display:flex;align-items:center;gap:7px}
+.fh::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok)}
+#finst dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:12.5px}
+#finst dt{color:var(--mut);text-transform:uppercase;font-size:10px;letter-spacing:.09em;align-self:center}
+#finst dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fbar{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--mut)}
+.fbar div{flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden}
+.fbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--sky),#c9ebff);transition:width .1s}
+#fradar{position:absolute;right:26px;bottom:calc(var(--lb) + 22px);padding:8px}
+#rcv{width:160px;height:160px;display:block}
+.fr{display:flex;justify-content:space-between;font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--mut);margin-top:6px;padding:0 3px;font-variant-numeric:tabular-nums}
+#fhelp{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(var(--lb) + 26px);font-size:12px;color:var(--mut);display:flex;gap:4px;align-items:center;white-space:nowrap}
+#fhelp kbd{margin-left:8px}#fhelp kbd+kbd{margin-left:2px}
+body.flight #hud{top:calc(var(--lb) + 22px)}
+body.flight #toasts{top:calc(var(--lb) + 68px)}
+@media (max-width:980px){#fhelp{display:none}}
+@media (pointer:coarse),(max-width:560px){
+ :root{--lb:min(4.5vh,40px)}
+ .brk{display:none}
+ #finst{top:calc(var(--lb) + 10px);bottom:auto;left:10px;width:190px;padding:9px 11px}
+ #finst dl{font-size:12px;gap:2px 10px}
+ #fradar{top:calc(var(--lb) + 64px);bottom:auto;right:10px;padding:6px}
+ #rcv{width:104px;height:104px}
+ #fx{right:10px;top:calc(var(--lb) + 10px)}
+ body.flight #hud{top:auto;bottom:calc(var(--lb) + 92px);font-size:12px;padding:6px 12px}
+ body.flight #toasts{top:auto;bottom:calc(var(--lb) + 136px)}
+}
+body.noui #top,body.noui #tools,body.noui #views,body.noui #dock,body.noui #hint,body.noui #stats,body.noui #mini,body.noui #insp,body.noui #pad{display:none}
+#uiback{position:fixed;right:12px;bottom:12px;z-index:9;display:none;opacity:.6}
+body.noui #uiback{display:inline-flex}
+@media (max-width:1199px){#mini{display:none}}
+@media (max-width:760px){
+ #tools button,#views button{width:40px;height:40px}
+ #tools,#views{padding:4px;gap:2px}
+ #tools{left:6px}#views{right:6px}
+ #dock{width:calc(100% - 12px);bottom:6px}
+ #hint{max-width:calc(100% - 24px);font-size:12px}
+ #stats{left:58px;top:auto;bottom:calc(var(--dockh,150px) + 46px)}
+ #insp{left:6px;right:6px;width:auto;top:auto;bottom:6px;max-height:52%}
+ body.iopen #dock,body.iopen #hint{display:none}
+ #logo span{display:none}
+ #toasts{width:calc(100% - 24px)}
+ #items button{width:72px;height:80px}
+ #items canvas{width:50px;height:50px}
+}
+@media (max-height:560px){#tools,#views{top:64px;transform:none;max-height:calc(100% - 70px);overflow:auto}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="cv" aria-label="Space sandbox view"></canvas>
+
+<header id="top">
+  <div id="logo" class="pf" aria-label="Orbitoy">
+    <svg viewBox="0 0 40 40" aria-hidden="true"><defs><radialGradient id="lg" cx="35%" cy="32%" r="70%"><stop offset="0" stop-color="#ffd2c2"/><stop offset=".45" stop-color="#ff7a59"/><stop offset="1" stop-color="#a8331c"/></radialGradient></defs><ellipse cx="20" cy="21" rx="18" ry="6" fill="none" stroke="#6cc4ff" stroke-width="3" opacity=".55"/><circle cx="20" cy="20" r="11" fill="url(#lg)"/><ellipse cx="16" cy="15" rx="4" ry="2.6" fill="#fff" opacity=".7" transform="rotate(-30 16 15)"/><path d="M2.3 22.5C4 26 11 28 20 28s16-2 17.7-5.5" fill="none" stroke="#6cc4ff" stroke-width="3" stroke-linecap="round"/></svg>
+    <span>Orbitoy</span>
+  </div>
+  <div class="grp pf" id="timeg">
+    <button class="ic" id="bplay" title="Pause / play (Space)"></button>
+    <button class="ic" id="bstep" title="Step forward (.)"></button>
+    <button class="ic" id="bslow" title="Slower ([)"></button>
+    <button id="spd" title="Simulation speed">1×</button>
+    <button class="ic" id="bfast" title="Faster (])"></button>
+    <div id="clock">Year 0.0</div>
+  </div>
+  <div class="grp pf" id="menug">
+    <button id="bscen" title="Scenarios">Scenarios</button>
+    <button class="ic" id="bundo" title="Undo (Ctrl+Z)"></button>
+    <button class="ic" id="bredo" title="Redo (Ctrl+Y)"></button>
+    <button class="ic" id="bsave" title="Save and load worlds"></button>
+    <button class="ic" id="bach" title="Discoveries"></button>
+    <button class="ic" id="bset" title="Settings"></button>
+    <button class="ic" id="bhelp" title="Controls and help (?)"></button>
+    <button class="ic" id="bsnd" title="Sound (M)"></button>
+    <button class="ic" id="bhide" title="Hide interface (U)"></button>
+  </div>
+</header>
+
+<nav id="tools" class="pf" aria-label="Tools"></nav>
+<nav id="views" class="pf" aria-label="View options"></nav>
+<div id="stats"></div>
+<div id="toasts" aria-live="polite"></div>
+<div id="hud" class="pf"></div>
+<div id="hint"></div>
+
+<footer id="dock" class="pf">
+  <div id="cats" role="tablist" aria-label="Object categories"></div>
+  <div id="items" role="listbox" aria-label="Objects"></div>
+  <div id="dctl">
+    <label for="mmul">Mass <input type="range" id="mmul" min="-2" max="2" step="0.25" value="0"><span id="mmv">×1</span></label>
+    <button id="aorb" class="on" title="Click places the object in a circular orbit (O)">Auto-orbit</button>
+    <button id="bclear" title="Remove everything">Clear</button>
+  </div>
+</footer>
+
+<div id="mini" class="pf"><canvas id="mcv" width="276" height="276" aria-label="Minimap"></canvas></div>
+
+<aside id="insp" class="pf" hidden aria-label="Inspector">
+  <div class="ih">
+    <canvas id="ipv" width="128" height="128"></canvas>
+    <div><input type="text" id="iname" maxlength="28" aria-label="Name"><div id="itype"></div></div>
+    <button class="ic" id="iclose" title="Close (Esc)">×</button>
+  </div>
+  <dl class="kv" id="ikv"></dl>
+  <div class="sl"><span>Mass</span><input type="range" id="imass" min="-2" max="5.2" step="0.01"><span id="imassv"></span></div>
+  <div class="sl"><span>Tint</span><input type="range" id="ihue" min="-180" max="180" step="1"><span id="ihuev"></span></div>
+  <div class="ibtn" id="ibtns"></div>
+</aside>
+
+<div id="lbt" class="lb"></div><div id="lbb" class="lb"></div>
+<div id="flight">
+  <i class="brk tl"></i><i class="brk tr"></i><i class="brk bl"></i><i class="brk br"></i>
+  <button id="fx" title="Leave the ship (Esc)" aria-label="Leave the ship"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <div id="finst" class="pf">
+    <div class="fh">Flight systems</div>
+    <dl>
+      <dt>Velocity</dt><dd id="fvel">—</dd>
+      <dt>Altitude</dt><dd id="falt">—</dd>
+      <dt>Reference</dt><dd id="fref">—</dd>
+      <dt>Heading</dt><dd id="fhdg">—</dd>
+      <dt>Status</dt><dd id="fst">—</dd>
+      <dt>Hits</dt><dd id="fkill">0</dd>
+    </dl>
+    <div class="fbar"><span>Thrust</span><div><i id="fthr"></i></div></div>
+  </div>
+  <div id="fradar" class="pf"><canvas id="rcv" width="260" height="260" aria-label="Radar"></canvas><div class="fr"><span>Radar</span><span id="frng"></span></div></div>
+  <div id="fhelp"><kbd>W</kbd>thrust <kbd>A</kbd><kbd>D</kbd>turn <kbd>S</kbd>brake <kbd>Shift</kbd>boost <kbd>Space</kbd>fire <kbd>Esc</kbd>leave</div>
+</div>
+<div id="pad" aria-label="Flight controls">
+  <div class="pf"><button data-k="a" aria-label="Turn left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button><button data-k="d" aria-label="Turn right"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg></button></div>
+  <div class="pf"><button data-k="s" aria-label="Brake">Brake</button><button data-k=" " aria-label="Fire">Fire</button><button data-k="w" aria-label="Thrust"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 15l7-7 7 7"/></svg></button></div>
+</div>
+
+<button id="uiback" title="Show interface (U)">Show interface</button>
+
+<div id="modal" hidden><div class="mbox pf" role="dialog" aria-modal="true"><button class="ic mx" id="mclose" title="Close">×</button><div id="mbody"></div></div></div>
+
+<script src="js/util.js"></script>
+<script src="js/types.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/draw.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
