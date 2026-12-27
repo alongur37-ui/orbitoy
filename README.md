@@ -2,9 +2,11 @@
 
 A 2D space sandbox with real gravity. Build planets, moons, stars, black holes and wormholes, then watch them orbit, collide, shatter and evolve. Every object is drawn as a soft, inflated toy lit by the nearest star.
 
+**[Play it in your browser](https://alongur37-ui.github.io/orbitoy/)**: no install, works on desktop and touch screens.
+
 ![The editor, looking at a ringed giant and its moons](docs/editor.jpg)
 
-## Run it
+## Run it locally
 
 No build step and no dependencies. Serve the folder with any static file server and open it in a browser:
 
