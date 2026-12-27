@@ -1,5 +1,9 @@
 'use strict';
-/* Object catalogue. m = default mass, K = radius coefficient (r = K * cbrt(m)), lum = light output (1 = sun-like). */
+/* Object catalogue. m = default mass, K = radius coefficient (r = K * cbrt(m)), lum = light output (1 = sun-like),
+   life = years a star burns before its next stage (stellar aging). */
+// Giants weigh a quarter of what they did before v2 (1% of a Sun-like star instead of 4-5%) and are puffier, so
+// they look the same size but no longer fling their neighbours out of orbit. Older saves keep their old size.
+const GIANT_RS = 1 / Math.cbrt(4);
 const TYPES = {
   asteroid: { label: 'Asteroid', cat: 'small', m: .3, K: 4.6, col: [150, 132, 116], lumpy: true, hueVar: 12, pv: 15, desc: 'A lumpy chunk of rock. Spray a few hundred to make a belt.' },
   comet: { label: 'Comet', cat: 'small', m: .2, K: 4.6, col: [196, 222, 238], lumpy: true, comet: true, pv: 12, desc: 'Icy nucleus that grows two tails near stars.' },
@@ -11,15 +15,20 @@ const TYPES = {
   ice: { label: 'Ice world', cat: 'planets', m: 20, K: 6.2, col: [200, 232, 250], tex: 'ice', atmo: [200, 240, 255], atmoA: .25, hueVar: 15, pv: 22, desc: 'Frozen crust over a hidden ocean. Thaws if it gets warm.' },
   lava: { label: 'Lava world', cat: 'planets', m: 26, K: 6.2, col: [96, 44, 34], tex: 'lava', glow: true, atmo: [255, 120, 60], atmoA: .35, hueVar: 10, pv: 22, desc: 'Molten cracks glowing through a black crust.' },
   toxic: { label: 'Cloud world', cat: 'planets', m: 34, K: 6.2, col: [226, 196, 120], tex: 'toxic', atmo: [255, 230, 160], atmoA: .45, hueVar: 25, pv: 22, desc: 'Wrapped in thick, swirling yellow clouds.' },
-  gas: { label: 'Gas giant', cat: 'giants', m: 400, K: 6.2, col: [214, 160, 110], tex: 'gas', atmo: [255, 210, 170], atmoA: .22, hueVar: 25, pv: 24, desc: 'Striped giant with a great storm. Moons love it.' },
-  ringed: { label: 'Ringed giant', cat: 'giants', m: 320, K: 6.2, col: [226, 200, 140], tex: 'gas2', rings: true, atmo: [255, 230, 180], atmoA: .2, hueVar: 25, pv: 13, desc: 'A pale giant wearing wide, banded rings.' },
-  icegiant: { label: 'Ice giant', cat: 'giants', m: 180, K: 6.2, col: [110, 200, 230], tex: 'icegiant', atmo: [160, 230, 255], atmoA: .35, hueVar: 30, pv: 24, desc: 'Cold, smooth and blue, with faint bands.' },
+  gas: { label: 'Gas giant', cat: 'giants', m: 100, K: 9.84, col: [214, 160, 110], tex: 'gas', atmo: [255, 210, 170], atmoA: .22, hueVar: 25, pv: 24, desc: 'Striped giant with a great storm. Moons love it.' },
+  ringed: { label: 'Ringed giant', cat: 'giants', m: 80, K: 9.84, col: [226, 200, 140], tex: 'gas2', rings: true, atmo: [255, 230, 180], atmoA: .2, hueVar: 25, pv: 13, desc: 'A pale giant wearing wide, banded rings.' },
+  icegiant: { label: 'Ice giant', cat: 'giants', m: 45, K: 9.84, col: [110, 200, 230], tex: 'icegiant', atmo: [160, 230, 255], atmoA: .35, hueVar: 30, pv: 24, desc: 'Cold, smooth and blue, with faint bands.' },
+  protostar: { label: 'Protostar', cat: 'stars', m: 5000, K: 3.6, col: [255, 150, 96], lum: .5, stellar: true, tex: 'star', proto: true, life: 12, pv: 11, desc: 'A newborn star still wrapped in its dusty disk, firing jets from its poles. Soon it ignites.' },
   brown: { label: 'Brown dwarf', cat: 'stars', m: 1500, K: 3.4, col: [176, 82, 74], tex: 'brown', glow: true, lum: .015, stellar: true, planetLook: true, hueVar: 10, pv: 22, desc: 'Too big for a planet, too small to shine. Feed it to ignite it.' },
-  red: { label: 'Red dwarf', cat: 'stars', m: 3000, K: 3, col: [255, 112, 72], lum: .2, stellar: true, tex: 'star', pv: 14, desc: 'Small, cool and long-lived.' },
-  yellow: { label: 'Yellow star', cat: 'stars', m: 8000, K: 3.6, col: [255, 212, 108], lum: 1, stellar: true, tex: 'star', pv: 14, desc: 'A sun-like star. Its habitable zone is just right for life.' },
-  blue: { label: 'Blue giant', cat: 'stars', m: 20000, K: 4.2, col: [140, 182, 255], lum: 10, stellar: true, tex: 'star', pv: 14, desc: 'Huge, hot and short-lived. Overfeed it for a supernova.' },
+  red: { label: 'Red dwarf', cat: 'stars', m: 3000, K: 3, col: [255, 112, 72], lum: .2, stellar: true, tex: 'star', pv: 14, desc: 'Small, cool and long-lived. It burns for trillions of years.' },
+  orange: { label: 'Orange dwarf', cat: 'stars', m: 5000, K: 3.3, col: [255, 166, 84], lum: .45, stellar: true, tex: 'star', life: 2400, pv: 14, desc: 'A calm star a little cooler than the Sun, with a long and steady life.' },
+  yellow: { label: 'Yellow star', cat: 'stars', m: 8000, K: 3.6, col: [255, 212, 108], lum: 1, stellar: true, tex: 'star', life: 1200, pv: 14, desc: 'A sun-like star. Its habitable zone is just right for life. In old age it swells into a red giant.' },
+  blue: { label: 'Blue giant', cat: 'stars', m: 20000, K: 4.2, col: [140, 182, 255], lum: 10, stellar: true, tex: 'star', life: 80, pv: 14, desc: 'Huge, hot and short-lived. It becomes a red supergiant, then explodes.' },
+  redgiant: { label: 'Red giant', cat: 'stars', m: 8000, K: 22, col: [255, 116, 76], lum: 30, stellar: true, tex: 'star', bigStar: true, life: 40, pv: 17, desc: 'An old Sun-like star swollen to a huge size. It will shed its shell and leave a white dwarf.' },
+  supergiant: { label: 'Red supergiant', cat: 'stars', m: 30000, K: 14, col: [255, 92, 62], lum: 120, stellar: true, tex: 'star', bigStar: true, life: 25, pv: 19, desc: 'A bloated, dying giant star. Its core will collapse in a supernova.' },
   white: { label: 'White dwarf', cat: 'stars', m: 6000, K: .45, col: [220, 236, 255], lum: .06, stellar: true, compact: true, pv: 9, desc: 'A dead star’s glowing core. Too much mass makes it explode.' },
   neutron: { label: 'Neutron star', cat: 'exotic', m: 12000, K: .26, col: [170, 220, 255], lum: .04, stellar: true, compact: true, pulsar: true, pv: 7, desc: 'A city-sized pulsar sweeping two beams around.' },
+  magnetar: { label: 'Magnetar', cat: 'exotic', m: 14000, K: .3, col: [200, 150, 255], lum: .05, stellar: true, compact: true, magnetar: true, pv: 7, desc: 'A neutron star with the strongest magnetic field in the universe, crackling with flares.' },
   blackhole: { label: 'Black hole', cat: 'exotic', m: 30000, K: .6, col: [18, 14, 22], stellar: true, bh: true, pv: 5.5, desc: 'Nothing escapes. Feed it a star for a show.' },
   wormhole: { label: 'Wormhole pair', cat: 'exotic', m: 0, fixedR: 34, worm: true, light: true, col: [90, 230, 210], pv: 15, desc: 'Two linked portals. Whatever falls in one comes out the other.' },
   ship: { label: 'Spaceship', cat: 'exotic', m: .05, fixedR: 9, ship: true, light: true, col: [255, 122, 89], pv: 18, desc: 'Fly it yourself with W A S D. Space fires.' },

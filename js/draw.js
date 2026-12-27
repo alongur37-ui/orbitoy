@@ -124,6 +124,16 @@ function drawZones(c) {
     c.beginPath(); c.arc(sx, sy, ra, 0, TAU); c.stroke(); c.beginPath(); c.arc(sx, sy, rb, 0, TAU); c.stroke(); c.setLineDash([]);
     if (rb - ra > 16) { c.fillStyle = 'rgba(140,240,165,.85)'; c.fillText('Habitable zone', sx, sy - (ra + rb) / 2 + 4); }
   }
+  // spheres of influence: inside one, a body orbits the planet; outside, it belongs to the star
+  c.font = '500 11px Inter, sans-serif'; let n = 0;
+  for (const p of W.heavy) {
+    if (p.dead || p._s || p.m < 1 || ++n > 80) continue;
+    const h = hillOf(p); if (!h || !TYPES[h.q.type].stellar) continue;
+    const [sx, sy] = w2s(p.x, p.y), R = h.r * cam.z; if (R < 10 || sx + R < 0 || sy + R < 0 || sx - R > VW || sy - R > VH) continue;
+    c.strokeStyle = 'rgba(108,196,255,.3)'; c.lineWidth = 1; c.setLineDash([3, 6]); c.beginPath(); c.arc(sx, sy, R, 0, TAU); c.stroke(); c.setLineDash([]);
+    c.fillStyle = 'rgba(108,196,255,.06)'; c.beginPath(); c.arc(sx, sy, R, 0, TAU); c.fill();
+    if (R > 70) { c.fillStyle = 'rgba(150,210,255,.7)'; c.fillText('Sphere of influence', sx, sy - R - 6); }
+  }
 }
 function drawTrails(c) {
   c.lineCap = 'round'; c.lineJoin = 'round';
@@ -266,9 +276,49 @@ function drawStarGlow(c, b, sx, sy, sr, col, T) {
   }
   c.globalCompositeOperation = 'source-over';
 }
+// A protostar's dusty disk, drawn in two halves around the star so the near side passes in front of it.
+function protoDisk(c, b, sx, sy, sr, front) {
+  const tilt = .32, R = sr * 3.6, a0 = (b.seed % 100) / 100 * .5 - .25;
+  c.save(); c.translate(sx, sy); c.rotate(a0); c.scale(1, tilt);
+  c.beginPath(); if (front) c.rect(-R - 2, 0, R * 2 + 4, R + 2); else c.rect(-R - 2, -R - 2, R * 2 + 4, R + 2); c.clip();
+  const g = c.createRadialGradient(0, 0, sr * .9, 0, 0, R);
+  g.addColorStop(0, 'rgba(255,190,120,.85)'); g.addColorStop(.25, 'rgba(214,120,70,.7)'); g.addColorStop(.6, 'rgba(120,70,60,.55)'); g.addColorStop(1, 'rgba(60,40,50,0)');
+  c.fillStyle = g; c.beginPath(); c.arc(0, 0, R, 0, TAU); c.arc(0, 0, sr * .9, 0, TAU, true); c.fill('evenodd');
+  c.strokeStyle = 'rgba(40,20,30,.35)'; c.lineWidth = sr * .05;
+  for (const f of [.45, .62, .8]) { c.beginPath(); c.arc(0, 0, R * f, 0, TAU); c.stroke(); }
+  c.restore();
+}
+function protoJets(c, b, sx, sy, sr, col) {
+  const a0 = (b.seed % 100) / 100 * .5 - .25 + Math.PI / 2, L = sr * (8 + Math.sin(RT * .003 + b.seed) * 1.2);
+  c.globalCompositeOperation = 'lighter';
+  for (const s of [0, Math.PI]) {
+    c.save(); c.translate(sx, sy); c.rotate(a0 + s);
+    const g = c.createLinearGradient(0, 0, L, 0); g.addColorStop(0, rgb(shade(col, 1.4), .75)); g.addColorStop(.4, 'rgba(150,200,255,.35)'); g.addColorStop(1, 'rgba(120,170,255,0)');
+    c.fillStyle = g; c.beginPath(); c.moveTo(sr * .3, -sr * .18); c.lineTo(L, -sr * .55); c.lineTo(L, sr * .55); c.lineTo(sr * .3, sr * .18); c.fill();
+    for (let k = 1; k <= 3; k++) { const x = ((RT * .0004 * (1 + k * .3) + k * .31 + b.seed * .01) % 1) * L; c.fillStyle = `rgba(200,225,255,${.22 * (1 - x / L)})`; c.beginPath(); c.ellipse(x, 0, sr * .28, sr * .12 + x / L * sr * .3, 0, 0, TAU); c.fill(); }
+    c.restore();
+  }
+  c.globalCompositeOperation = 'source-over';
+}
+// A magnetar's field: dipole loops anchored at the poles, flickering, with an occasional flare along one of them.
+function magnetarField(c, b, sx, sy, sr, col) {
+  const R = Math.max(10, sr * 9), a0 = b.rot * 3;
+  c.globalCompositeOperation = 'lighter'; c.lineCap = 'round';
+  for (let i = 0; i < 6; i++) {
+    const side = i % 2 ? 1 : -1, w = R * (.45 + (i >> 1) * .28), fl = .5 + .5 * Math.sin(RT * .004 + i * 1.7 + b.seed);
+    c.save(); c.translate(sx, sy); c.rotate(a0 + side * .12); c.strokeStyle = rgb(col, .18 + .32 * fl); c.lineWidth = Math.max(1, sr * .35) * (.6 + fl * .6);
+    c.beginPath(); c.ellipse(side * w * .5, 0, w * .5, w * .32, 0, 0, TAU); c.stroke(); c.restore();
+  }
+  const ph = (RT * .0006 + b.seed * .1) % 1;
+  if (ph < .18) { const k = ph / .18, w = R * 1.2; c.save(); c.translate(sx, sy); c.rotate(a0); c.strokeStyle = `rgba(255,220,255,${.9 * (1 - k)})`; c.lineWidth = Math.max(1.5, sr * .7);
+    c.beginPath(); c.ellipse(w * .5, 0, w * .5, w * .32, 0, Math.PI * (1 - k), Math.PI * (1 - k) + 1.2); c.stroke(); c.restore(); }
+  c.globalCompositeOperation = 'source-over';
+}
 function drawStar(c, b, sx, sy, sr) {
   const T = TYPES[b.type], col = hueRot(T.col, b.hue);
+  if (T.proto && sr > 1.5) { protoJets(c, b, sx, sy, sr, col); protoDisk(c, b, sx, sy, sr, false); }
   drawStarGlow(c, b, sx, sy, sr, col, T);
+  if (T.magnetar && sr * 9 > 6) magnetarField(c, b, sx, sy, sr, col);
   if (T.pulsar && sr * 40 > 6) {
     c.globalCompositeOperation = 'lighter';
     const a = b.rot * 14, len = Math.max(60, sr * 60);
@@ -280,7 +330,7 @@ function drawStar(c, b, sx, sy, sr) {
     c.globalCompositeOperation = 'source-over';
   }
   if (sr < 1.4) { c.fillStyle = rgb(shade(col, 1.6)); c.beginPath(); c.arc(sx, sy, 1.4, 0, TAU); c.fill(); return; }
-  if (sr > 8 && !T.compact) {
+  if (sr > 8 && !T.compact && !T.bigStar) {
     c.globalCompositeOperation = 'lighter'; c.lineCap = 'round';
     for (let k = 0; k < 5; k++) {
       const a = b.seed % 7 + k * 1.37 + Math.sin(RT * .0004 + k) * .3, h = .25 + .25 * Math.sin(RT * .0011 + k * 2.1 + b.seed);
@@ -293,8 +343,17 @@ function drawStar(c, b, sx, sy, sr) {
   if (T.tex && sr > 5) { ensureTex(b); if (b.tex && b.tex.base) sphereTex(c, b.tex.base, sx, sy, sr, b.rot); else { c.fillStyle = rgb(col); c.fillRect(sx - sr, sy - sr, sr * 2, sr * 2); } }
   else { c.fillStyle = rgb(col); c.fillRect(sx - sr, sy - sr, sr * 2, sr * 2); }
   let g = c.createRadialGradient(sx, sy, 0, sx, sy, sr);
-  g.addColorStop(0, 'rgba(255,255,240,.6)'); g.addColorStop(.5, 'rgba(255,255,240,.05)'); g.addColorStop(.85, rgb(shade(col, .75), .3)); g.addColorStop(1, rgb(shade(col, .5), .75));
+  if (T.bigStar) { g.addColorStop(0, 'rgba(255,240,210,.35)'); g.addColorStop(.55, 'rgba(255,220,180,.04)'); g.addColorStop(.8, rgb(shade(col, .7), .35)); g.addColorStop(1, rgb(shade(col, .35), .9)); }
+  else { g.addColorStop(0, 'rgba(255,255,240,.6)'); g.addColorStop(.5, 'rgba(255,255,240,.05)'); g.addColorStop(.85, rgb(shade(col, .75), .3)); g.addColorStop(1, rgb(shade(col, .5), .75)); }
   c.fillStyle = g; c.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
+  if (T.bigStar && sr > 12) {   // huge, slowly churning convection cells
+    for (let k = 0; k < 7; k++) {
+      const a = k * 2.4 + b.seed % 9 + RT * .00003 * (k % 2 ? 1 : -1), d = sr * (.2 + ((k * 37 + b.seed) % 60) / 100), cr = sr * (.22 + .08 * Math.sin(RT * .0005 + k * 3));
+      const cx = sx + Math.cos(a) * d, cy = sy + Math.sin(a) * d, gg = c.createRadialGradient(cx, cy, 0, cx, cy, cr);
+      gg.addColorStop(0, rgb(shade(col, 1.25), .35)); gg.addColorStop(.7, rgb(shade(col, .8), .12)); gg.addColorStop(1, rgb(shade(col, .6), 0));
+      c.fillStyle = gg; c.beginPath(); c.arc(cx, cy, cr, 0, TAU); c.fill();
+    }
+  }
   c.restore();
   c.lineWidth = Math.max(1, sr * .04); c.strokeStyle = rgb(shade(col, .55), .45); c.beginPath(); c.arc(sx, sy, sr, 0, TAU); c.stroke();
   if (sr > 3) {
@@ -302,6 +361,7 @@ function drawStar(c, b, sx, sy, sr) {
     g = c.createRadialGradient(0, 0, 0, 0, 0, sr * .38); g.addColorStop(0, 'rgba(255,255,255,.6)'); g.addColorStop(1, 'rgba(255,255,255,0)');
     c.fillStyle = g; c.beginPath(); c.arc(0, 0, sr * .38, 0, TAU); c.fill(); c.restore();
   }
+  if (T.proto && sr > 1.5) protoDisk(c, b, sx, sy, sr, true);
 }
 function diskHalf(c, b, sx, sy, sr, front) {
   const D = b.disk, ri = sr * 1.7, ro = sr * 6.2, k = .7 + Math.min(1, b.feed) * .45;
@@ -427,7 +487,7 @@ function drawBody(c, b, sx, sy, sr, L) {
 }
 function extentOf(b, sr) {
   const T = TYPES[b.type];
-  if (T.bh) return sr * 9 + 4; if (T.pulsar) return Math.max(60, sr * 60); if (T.stellar) return sr * 4 + 40; if (b.rings) return sr * 2.6;
+  if (T.bh) return sr * 9 + 4; if (T.pulsar) return Math.max(60, sr * 60); if (T.magnetar) return Math.max(30, sr * 12); if (T.proto) return sr * 10 + 40; if (T.stellar) return sr * 4 + 40; if (b.rings) return sr * 2.6;
   if (T.comet) return 400 * cam.z + sr * 6; if (T.worm) return sr * 2.2 + 10; return sr * 1.4 + 4;
 }
 

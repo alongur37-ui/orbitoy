@@ -11,7 +11,7 @@ const ACHS = [
   ['goldi', 'Goldilocks', 'Place an Earth-like or ocean world in a habitable zone.'], ['waves', 'Ripples in spacetime', 'Merge two black holes.'], ['crowd', 'Crowded cosmos', 'Have 500 objects at once.'],
   ['ace', 'Ace pilot', 'Destroy 10 asteroids with your ship.'], ['worm', 'Hole in one', 'Send something through a wormhole.'], ['time', 'Time lord', 'Run the universe at 32× speed.'],
   ['defend', 'Planetary defense', 'Survive all six waves in Defend the planet.'], ['magma', 'Magma ocean', 'Melt a planet with impacts.'], ['catast', 'Worlds collide', 'Smash two worlds into pieces.'],
-  ['climate', 'Climate shift', 'Watch a world freeze, thaw, boil or melt.']
+  ['climate', 'Climate shift', 'Watch a world freeze, thaw, boil or melt.'], ['aging', 'Circle of life', 'Watch a star grow old.'], ['fling', 'Slingshot', 'See a planet flung out of its star’s grip.']
 ];
 
 /* ================= icons ================= */
@@ -48,7 +48,7 @@ const TOOLS = [
   ['erase', 'e', 'Eraser', '<b>Hold and sweep</b> to remove bodies.'],
   ['pan', 'h', 'Pan', 'Drag to move the view. Scroll or pinch to zoom.']
 ];
-const VIEWS = [['trails', 't', 'Trails'], ['grid', 'g', 'Spacetime grid'], ['zones', 'z', 'Habitable zones'], ['labels', 'l', 'Labels'], ['vectors', 'k', 'Velocity vectors'], ['predict', 'y', 'Orbit preview'], ['cine', 'c', 'Cinematic camera']];
+const VIEWS = [['trails', 't', 'Trails'], ['grid', 'g', 'Spacetime grid'], ['zones', 'z', 'Habitable zones and spheres of influence'], ['labels', 'l', 'Labels'], ['vectors', 'k', 'Velocity vectors'], ['predict', 'y', 'Orbit preview'], ['cine', 'c', 'Cinematic camera']];
 
 /* ================= toasts & discoveries ================= */
 function toast(msg, cls = '') {
@@ -96,6 +96,9 @@ emit = (k, d) => {
     case 'evolve': {
       const to = TYPES[d.to].label.toLowerCase();
       if (d.ev === 'ignite') { log(`Fusion ignition! ${d.b.name} became a red dwarf`, 'big'); unlock('ignite'); }
+      else if (d.ev === 'born') { log(`${d.b.name} ignited as a ${to}`, 'big'); unlock('ignite'); }
+      else if (d.ev === 'giant') { log(`${d.b.name} ran low on hydrogen and swelled into a red giant`, 'big'); unlock('aging'); }
+      else if (d.ev === 'supergiant') { log(`${d.b.name} swelled into a red supergiant. A supernova is coming`, 'big'); unlock('aging'); }
       else if (d.ev === 'collapse') log(`${d.b.name} collapsed into a black hole`, 'big');
       else log(`${d.b.name} grew into a ${to}`);
       ftext(d.b.x, d.b.y - d.b.r, TYPES[d.to].label, [255, 220, 160]); Snd.whoosh();
@@ -113,6 +116,7 @@ emit = (k, d) => {
     case 'kill': UI.kills++; if (S) S.kills = (S.kills || 0) + 1; if (UI.kills >= 10) unlock('ace'); Snd.boom(.25); ftext(d.b.x, d.b.y, '+1', [255, 210, 140]); break;
     case 'shipdown': Snd.boom(d.big ? 1 : .5); if (UI.pilot === d.b.id && !UI.leaving) { UI.lastShip = { x: d.b.x, y: d.b.y }; UI.respawn = RT + 2200; log('Ship destroyed. Respawning…'); } break;
     case 'bounce': Snd.click(); break;
+    case 'nebula': log(`${d.b.name} shed its outer layers as a planetary nebula, leaving a white dwarf`, 'big'); Snd.nova(); unlock('aging'); if (UI.sel === d.b.id) { if (d.wd) openInsp(d.wd); else closeInsp(); } break;
     case 'land': if (UI.pilot === d.b.id) toast('Touched down on ' + d.on.name); break;
   }
 };
@@ -164,11 +168,21 @@ function setTool(t) { UI.tool = t; UI.drag = null; FORCE.on = false; UI.predSpaw
 function pickType(t) { UI.type = t; UI.tool = 'spawn'; document.querySelectorAll('#items button').forEach(b => { b.classList.toggle('on', b.dataset.t === t); b.setAttribute('aria-selected', b.dataset.t === t); }); refreshChrome(); }
 
 /* ================= inspector ================= */
-const KV = [['mass', 'Mass'], ['rad', 'Radius'], ['spd', 'Speed'], ['par', 'Orbiting'], ['dist', 'Distance'], ['per', 'Orbit period'], ['ecc', 'Eccentricity'], ['temp', 'Surface temperature'], ['hab', 'Life'], ['age', 'Age']];
+const KV = [['mass', 'Mass'], ['rad', 'Radius'], ['spd', 'Speed'], ['par', 'Orbiting'], ['dist', 'Distance'], ['per', 'Orbit period'], ['ecc', 'Eccentricity'], ['stab', 'Orbit stability'], ['temp', 'Surface temperature'], ['hab', 'Life'], ['age', 'Age']];
 $('#ikv').innerHTML = KV.map(k => `<dt>${k[1]}</dt><dd id="k_${k[0]}"></dd>`).join('');
 const fmt = v => v >= 1e5 ? Math.round(v / 1000) + 'k' : v >= 1000 ? (v / 1000).toFixed(1) + 'k' : v >= 100 ? Math.round(v) + '' : v >= 10 ? v.toFixed(1) : v >= 1 ? v.toFixed(2) : v.toFixed(3);
 function openInsp(b) { UI.sel = b.id; $('#insp').hidden = false; document.body.classList.add('iopen'); fillInsp(true); }
 function closeInsp() { UI.sel = 0; UI.predSel = null; $('#insp').hidden = true; document.body.classList.remove('iopen'); }
+function starLife(b) {
+  const T = TYPES[b.type];
+  if (T.bh || !T.stellar) return ['—', ''];
+  if (T.compact) return ['Dead star, slowly cooling', ''];
+  if (T.planetLook) return ['Never ignites', ''];
+  if (!T.life) return ['Burns for trillions of years', 'good'];
+  if (!SET.aging || !SET.evo) return ['Aging is off', ''];
+  const left = Math.max(0, T.life - b.age / YEAR), next = { protostar: 'ignites', orange: 'becomes a red giant', yellow: 'becomes a red giant', blue: 'becomes a supergiant', redgiant: 'sheds its shell', supergiant: 'explodes' }[b.type];
+  return [`${next[0].toUpperCase() + next.slice(1)} in ${left < 10 ? left.toFixed(1) : Math.round(left)} yr`, left < T.life * .15 ? 'meh' : ''];
+}
 function habitText(b, T) {
   const t = TYPES[b.type]; if (t.stellar || t.worm || t.ship || t.bh) return ['—', ''];
   if (!W.lights.length) return ['Frozen in the dark', 'badc'];
@@ -192,6 +206,7 @@ function fillInsp(full) {
     if (!T.worm) A.push(['orbit', 'Stabilize orbit'], ['stop', 'Stop'], ['rev', 'Reverse']);
     if (PLANETS.has(b.type) || GIANTS.has(b.type) || b.type === 'moon' || T.planetLook) A.push(['moon', 'Add moon']);
     if ((PLANETS.has(b.type) || GIANTS.has(b.type) || T.planetLook)) A.push(['rings', b.rings ? 'Remove rings' : 'Add rings']);
+    if (T.life) A.push(['age', b.type === 'protostar' ? 'Ignite now' : b.type === 'redgiant' ? 'Shed its shell' : b.type === 'supergiant' ? 'Go supernova' : 'Skip to old age']);
     if (T.tex || T.lumpy) A.push(['look', 'New look']);
     if (!T.worm) A.push(['clone', 'Clone']);
     A.push(['boom', 'Detonate'], ['del', 'Delete']);
@@ -207,9 +222,10 @@ function fillInsp(full) {
   set('par', o ? o.p.name : 'Nothing'); set('dist', o ? fmt(o.r) : '—');
   set('per', o ? (o.bound ? (o.period / YEAR).toFixed(2) + ' yr' : 'Escaping') : '—', o && !o.bound ? 'meh' : '');
   set('ecc', o && o.bound ? o.e.toFixed(3) : '—');
+  if (UI.fN % 16 === 0 || full) { const st = o && o.bound && !T.worm && !b.fixed ? stabilityOf(b.x, b.y, b.m, b) : null; set('stab', st ? st[1] : '—', st ? ['badc', 'meh', 'good'][st[0]] : ''); }
   const tk = T.stellar && !T.planetLook ? null : tempAt(b.x, b.y, b);
   set('temp', tk == null ? (T.bh ? '—' : 'Stellar') : Math.round(tk - 273) + ' °C');
-  const h = tk == null ? ['—', ''] : habitText(b, tk); set('hab', h[0], h[1]);
+  const h = tk == null ? starLife(b) : habitText(b, tk); set('hab', h[0], h[1]);
   set('age', (b.age / YEAR).toFixed(1) + ' yr');
 }
 function inspSr(b) { const T = TYPES[b.type]; return T.pv ?? 20; }
@@ -218,11 +234,11 @@ const ACT = {
   pin(b) { pushUndo(); b.fixed = !b.fixed; if (b.fixed) { b.vx = 0; b.vy = 0; } },
   pilot(b) { if (UI.pilot === b.id) stopPilot(); else startPilot(b); },
   orbit(b) {
-    pushUndo(); const p = dominant(b.x, b.y, b, b.m); if (!p) return toast('Nothing heavy enough to orbit');
+    pushUndo(); const p = primaryOf(b.x, b.y, b, b.m); if (!p) return toast('Nothing heavy enough to orbit');
     const h = (b.x - p.x) * (b.vy - p.vy) - (b.y - p.y) * (b.vx - p.vx), v = circVel(b.x, b.y, p, Math.sign(h) || SET.orbitDir, b.m); b.vx = v.vx; b.vy = v.vy; toast(`${b.name} now circles ${p.name}`);
   },
-  stop(b) { pushUndo(); const p = dominant(b.x, b.y, b, b.m); b.vx = p ? p.vx : 0; b.vy = p ? p.vy : 0; },
-  rev(b) { pushUndo(); const p = dominant(b.x, b.y, b, b.m), px = p ? p.vx : 0, py = p ? p.vy : 0; b.vx = 2 * px - b.vx; b.vy = 2 * py - b.vy; },
+  stop(b) { pushUndo(); const p = primaryOf(b.x, b.y, b, b.m); b.vx = p ? p.vx : 0; b.vy = p ? p.vy : 0; },
+  rev(b) { pushUndo(); const p = primaryOf(b.x, b.y, b, b.m), px = p ? p.vx : 0, py = p ? p.vy : 0; b.vx = 2 * px - b.vx; b.vy = 2 * py - b.vy; },
   moon(b) {
     pushUndo(); const d = b.r * (b.rings ? 3.4 : 2.6) + 12 + Math.random() * b.r;
     const m = orbitAround(b, 'moon', d, { user: true, m: Math.min(3, b.m / 14) }); if (m) { Snd.pop(); toast(`${m.name} now orbits ${b.name}`); }
@@ -230,11 +246,12 @@ const ACT = {
   rings(b) { pushUndo(); b.rings = b.rings ? null : makeRings(b); },
   look(b) { pushUndo(); b.seed = (Math.random() * 1e9) | 0; b.tex = null; if (b.shape) makeShape(b); if (b.rings) b.rings = makeRings(b); },
   clone(b) {
-    pushUndo(); const p = dominant(b.x, b.y, b, b.m), a = Math.random() * TAU, d = b.r * 3 + 20;
+    pushUndo(); const p = primaryOf(b.x, b.y, b, b.m), a = Math.random() * TAU, d = b.r * 3 + 20;
     const c = addBody(makeBody(b.type, b.x + Math.cos(a) * d, b.y + Math.sin(a) * d, b.vx, b.vy, { m: b.m, rs: b.rs, hue: b.hue, user: true, col: b.col, rings: b.rings ? JSON.parse(JSON.stringify(b.rings)) : false }));
     if (c && p) { const h = (b.x - p.x) * (b.vy - p.vy) - (b.y - p.y) * (b.vx - p.vx), v = circVel(c.x, c.y, p, Math.sign(h) || 1, c.m); c.vx = v.vx; c.vy = v.vy; }
     if (c) { openInsp(c); Snd.pop(); }
   },
+  age(b) { pushUndo(); ageStar(b); if (UI.sel !== b.id) return; if (b.dead) closeInsp(); else fillInsp(true); },
   boom(b) { pushUndo(); closeInsp(); detonate(b); },
   del(b) { pushUndo(); poof(b); kill(b); closeInsp(); if (TYPES[b.type].worm) { const L = W.map.get(b.link); if (L) { poof(L); kill(L); } } }
 };
@@ -249,7 +266,9 @@ function orbitAround(p, type, dist, o = {}) {
 function openModal(html) { $('#mbody').innerHTML = html; $('#modal').hidden = false; UI.modal = true; setTimeout(() => { const f = $('#mbody button, #mbody input'); if (f) f.focus({ preventScroll: true }); }, 30); }
 function closeModal() { $('#modal').hidden = true; UI.modal = false; }
 const SCEN = [
+  ['real', 'Our Solar System', 'The Sun, Mercury to Neptune and their best-known moons, on orbits that hold.'],
   ['solar', 'Solar system', 'A sunny system with eight worlds, moons, an asteroid belt and a comet.'],
+  ['nursery', 'Star nursery', 'Stars of every kind, from newborn protostars to a dying red supergiant.'],
   ['binary', 'Binary stars', 'Two suns dancing, with worlds orbiting one, the other, or both.'],
   ['ballet', 'Three-body ballet', 'Three stars chasing each other along a figure eight. It won’t last forever.'],
   ['bh', 'Black hole feast', 'A hungry black hole, a doomed star and a swirl of hot debris.'],
@@ -268,6 +287,8 @@ function helpModal() {
   const keys = [['Space', 'Pause / play'], ['.', 'Step forward'], ['[  ]', 'Slower / faster'], ['V', 'Select & move'], ['B', 'Create'], ['S', 'Asteroid spray'], ['A', 'Gravity well'], ['R', 'Repulsor'], ['X', 'Detonate'], ['E', 'Eraser'], ['H', 'Pan'], ['O', 'Auto-orbit on/off'], ['Shift + click', 'Orbit the other way'], ['F', 'Follow selected'], ['Home', 'Fit everything'], ['T G Z L K Y C', 'Trails, grid, zones, labels, vectors, preview, cinematic'], ['Del', 'Delete selected'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo'], ['U', 'Hide interface'], ['M', 'Sound on/off'], ['Esc', 'Cancel / deselect'], ['Right-drag or wheel', 'Pan / zoom'], ['W A S D, Space', 'Fly and fire your ship'], ['Shift (flying)', 'Boost'], ['Esc or × (flying)', 'Leave the ship']];
   openModal(`<h2>How to play</h2><p>Orbitoy is a sandbox with real gravity: every heavy object pulls on every other. Pick something from the tray at the bottom, click to place it, or drag to throw it. With auto-orbit on, a click drops it into a neat circular orbit around whatever pulls on it hardest.</p>
   <h3>Things to try</h3><p>Throw a moon at a planet fast enough and it shatters. Keep feeding a gas giant until it becomes a brown dwarf, then a star. Overfeed a blue giant for a supernova. Drop a black hole into a busy system. Put an Earth-like world in the green habitable zone and watch its climate. Spawn a spaceship and fly it yourself.</p>
+  <h3>Why planets sometimes fly away</h3><p>Inside a planet’s sphere of influence (turn on zones with Z) its own gravity beats the star’s. By default a planet only pulls on bodies inside its sphere of influence (its moons, or anything passing close), like the real Solar System where planets barely disturb each other. Turn on “Planets pull on each other” in Settings for full N-body gravity, where crowded systems slowly fall apart; the placement preview then tells you whether an orbit will last.</p>
+  <h3>Stars grow old</h3><p>Stars burn for a set time. A Sun-like star swells into a red giant, then sheds a glowing shell and leaves a white dwarf. A blue giant becomes a red supergiant and explodes. Select a star to see how long it has left, or skip straight to old age.</p>
   <h3>Keys</h3><div class="keys">${keys.map(k => `<div><span>${k[1]}</span><kbd>${k[0]}</kbd></div>`).join('')}</div>
   <h3>Physics notes</h3><p>Gravity uses Newton’s law with velocity-Verlet integration. Collisions merge, crater or shatter depending on impact speed versus escape velocity. Bodies that wander inside a giant’s Roche limit are torn apart. Temperatures come from the light of every star, so worlds freeze, thaw and boil as they move.</p>`);
 }
@@ -291,7 +312,9 @@ function settingsModal() {
   openModal(`<h2>Settings</h2><p>Changes apply right away and are remembered in this browser.</p><div class="set" style="margin-top:14px">
   <label for="sG">Gravity strength</label><div class="sl" style="grid-template-columns:minmax(0,1fr) 48px"><input type="range" id="sG" min="0.2" max="3" step="0.05" value="${SET.G}"><span id="sGv">${SET.G}×</span></div>
   <label for="sC">Collisions</label><select id="sC">${[['real', 'Realistic: merge, crater or shatter'], ['merge', 'Always merge'], ['bounce', 'Bounce off'], ['off', 'Pass through']].map(o => `<option value="${o[0]}" ${SET.coll === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select>
+  <label for="sP">Planets pull on each other</label>${tg('sP', SET.pp)}
   <label for="sE">Stellar evolution</label>${tg('sE', SET.evo)}
+  <label for="sY">Stars age</label>${tg('sY', SET.aging)}
   <label for="sT">Tidal disruption</label>${tg('sT', SET.tidal)}
   <label for="sK">Climate change</label>${tg('sK', SET.climate)}
   <label for="sD">Auto-orbit direction</label><select id="sD"><option value="1" ${SET.orbitDir === 1 ? 'selected' : ''}>Clockwise</option><option value="-1" ${SET.orbitDir === -1 ? 'selected' : ''}>Counter-clockwise</option></select>
@@ -352,8 +375,8 @@ $('#modal').addEventListener('click', e => {
       catch (err) { toast('That code could not be read'); }
       break;
     }
-    case 'sE': case 'sT': case 'sK': case 'sA': {
-      const key = { sE: 'evo', sT: 'tidal', sK: 'climate', sA: 'music' }[t.id]; SET[key] = !SET[key]; t.classList.toggle('on', SET[key]); t.textContent = SET[key] ? 'On' : 'Off';
+    case 'sE': case 'sT': case 'sK': case 'sA': case 'sP': case 'sY': {
+      const key = { sE: 'evo', sT: 'tidal', sK: 'climate', sA: 'music', sP: 'pp', sY: 'aging' }[t.id]; SET[key] = !SET[key]; t.classList.toggle('on', SET[key]); t.textContent = SET[key] ? 'On' : 'Off';
       if (key === 'music') Snd.ambient(SET.music);
       saveSettings(); break;
     }
@@ -369,6 +392,35 @@ function belt(p, r0, r1, n, o = {}) {
   for (let i = 0; i < n; i++) { const d = rand(r0, r1); orbitAround(p, o.type || 'asteroid', d, { m: rand(o.m0 || .12, o.m1 || .4), rs: o.rs, col: o.col ? mixc(o.col, pick(o.col2 || [o.col]), Math.random()) : undefined, v: 1 + rand(-(o.jit || .01), o.jit || .01), hue: rand(-15, 15) }); }
 }
 const BUILD = {
+  real() {
+    // Our Solar System. Distances keep the real order and roughly the real ratios (compressed), masses keep the
+    // real ranking but are evened out so worlds stay big enough to see; neighbours sit far enough apart in Hill
+    // radii that the Sun holds every planet. rs keeps light worlds their usual on-screen size.
+    const s = addBody(makeBody('yellow', 0, 0, 0, 0, { name: 'Sun', hue: 0, m: 13000 }));
+    orbitAround(s, 'rocky', 515, { name: 'Mercury', m: 1, rs: 1.4, hue: 25, ang: 2.1 });
+    orbitAround(s, 'toxic', 893, { name: 'Venus', m: 6, rs: 1.2, hue: -8, ang: 4.4 });
+    const e = orbitAround(s, 'terran', 1200, { name: 'Earth', m: 12, rs: 1.05, hue: 0, ang: .4 }); orbitAround(e, 'moon', 25, { name: 'Moon', m: .4, rs: 1.1, hue: 0 });
+    const ma = orbitAround(s, 'rocky', 1750, { name: 'Mars', m: 2, rs: 1.3, hue: -6, ang: 5.6 });
+    belt(s, 2650, 3250, 200, { m0: .015, m1: .05, rs: 1.9, jit: .004 });
+    const j = orbitAround(s, 'gas', 5290, { name: 'Jupiter', m: 40, rs: 1.37, hue: 0, ang: 1.2 });
+    [['Io', 92, 30], ['Europa', 115, -20], ['Ganymede', 140, 0], ['Callisto', 165, 15]].forEach(([n, d, h]) => orbitAround(j, 'moon', d, { name: n, m: .45, rs: 1.3, hue: h }));
+    const sa = orbitAround(s, 'ringed', 9100, { name: 'Saturn', m: 25, rs: 1.39, hue: 0, ang: 3.5 }); orbitAround(sa, 'moon', 155, { name: 'Titan', m: .45, rs: 1.5, hue: 35 });
+    const u = orbitAround(s, 'icegiant', 17150, { name: 'Uranus', m: 10, rs: 1.41, hue: -10, ang: 5.2 }); orbitAround(u, 'moon', 62, { name: 'Titania', m: .3, rs: 1.3 });
+    const n = orbitAround(s, 'icegiant', 25600, { name: 'Neptune', m: 11, rs: 1.37, hue: 22, ang: .9 }); orbitAround(n, 'moon', 66, { name: 'Triton', m: .35, rs: 1.3, hue: -15, dir: -SET.orbitDir });
+    orbitAround(s, 'comet', 21000, { name: 'Halley', v: .26, ang: 2.7 });
+    zeroMomentum(); view(0, 0, 3800);
+    laterToast('Zoom out to find Jupiter, Saturn, Uranus and Neptune', '', 1600);
+  },
+  nursery() {
+    // A gallery of stellar life stages, far enough apart that they barely disturb each other.
+    const P = [['protostar', -6400, -2600, 'Newborn'], ['brown', -3600, -3000, 'Ember dwarf'], ['red', -800, -3200, 'Proxima'], ['orange', 2600, -3000, 'Amber'],
+      ['yellow', -5600, 2600, 'Helios'], ['blue', -1400, 2900, 'Rigel'], ['redgiant', 2400, 2600, 'Aldebaran'], ['white', 5600, -900, 'Sirius B'], ['supergiant', 7400, 2800, 'Betelgeuse'], ['magnetar', -8600, 0, 'Crackle']];
+    for (const [t, x, y, n] of P) { const b = addBody(makeBody(t, x, y, 0, 0, { name: n })); b.fixed = true; }
+    const h = W.bodies.find(b => b.name === 'Helios'); orbitAround(h, 'terran', 520, { name: 'Verdant', m: 12 }); orbitAround(h, 'gas', 900, { name: 'Bulwark', m: 40 });
+    const a = W.bodies.find(b => b.name === 'Amber'); orbitAround(a, 'desert', 300, { name: 'Dune', m: 8 });
+    view(0, 0, 17000);
+    laterToast('Stars are pinned so you can compare them. Select one and use “Skip to old age” to see what it becomes.', '', 1600);
+  },
   solar() {
     // Planet masses are small fractions of the star's (0.02-0.3%), neighbours sit several Hill radii apart and off
     // each other's strong resonances, so the system stays orderly. rs keeps the light worlds as big on screen as usual.
@@ -379,15 +431,15 @@ const BUILD = {
     const r = orbitAround(s, 'rocky', 2000, { name: 'Rust', m: 3, rs: 1.7 }); orbitAround(r, 'asteroid', 25, { name: 'Pebble', m: .2 });
     orbitAround(s, 'ice', 2700, { name: 'Frost', m: 2, rs: 2.1 });
     belt(s, 3250, 3650, 170, { m0: .015, m1: .05, rs: 1.9, jit: .004 });
-    const g = orbitAround(s, 'gas', 5200, { name: 'Jovan', m: 40, rs: 2.1 }); [74, 98, 124, 150].forEach((d, i) => orbitAround(g, 'moon', d, { m: .45, rs: 1.4, hue: [-30, 10, 40, 0][i] }));
-    const rg = orbitAround(s, 'ringed', 8800, { name: 'Halo', m: 30, rs: 2.15 }); orbitAround(rg, 'moon', 115, { m: .45, rs: 1.4 }); orbitAround(rg, 'moon', 160, { m: .45, rs: 1.4, hue: 30 });
-    const ig = orbitAround(s, 'icegiant', 13500, { name: 'Glacia', m: 15, rs: 2.2 }); orbitAround(ig, 'moon', 85, { m: .45, rs: 1.4, hue: -40 });
+    const g = orbitAround(s, 'gas', 5200, { name: 'Jovan', m: 40, rs: 1.32 }); [74, 98, 124, 150].forEach((d, i) => orbitAround(g, 'moon', d, { m: .45, rs: 1.4, hue: [-30, 10, 40, 0][i] }));
+    const rg = orbitAround(s, 'ringed', 8800, { name: 'Halo', m: 30, rs: 1.355 }); orbitAround(rg, 'moon', 115, { m: .45, rs: 1.4 }); orbitAround(rg, 'moon', 160, { m: .45, rs: 1.4, hue: 30 });
+    const ig = orbitAround(s, 'icegiant', 13500, { name: 'Glacia', m: 15, rs: 1.386 }); orbitAround(ig, 'moon', 85, { m: .45, rs: 1.4, hue: -40 });
     orbitAround(s, 'comet', 6800, { name: 'Wanderer', v: .4 });
     zeroMomentum(); view(0, 0, 2900);
   },
   binary() {
     const A = addBody(makeBody('blue', -91, 0, 0, -.75, { name: 'Aster' })), B = addBody(makeBody('red', 609, 0, 0, 4.98, { name: 'Brann' }));
-    orbitAround(A, 'lava', 210, { name: 'Cinder' }); orbitAround(B, 'desert', 110, { name: 'Shard' });
+    orbitAround(A, 'lava', 210, { name: 'Cinder' }); orbitAround(B, 'desert', 85, { name: 'Shard' });
     const C = { x: 0, y: 0, vx: 0, vy: 0, m: 23000 };
     orbitAround(C, 'terran', 2600, { name: 'Twinlight', m: 60 }); orbitAround(C, 'ocean', 3300, { name: 'Tide' });
     const g = orbitAround(C, 'gas', 4300, { name: 'Colossus' }); orbitAround(g, 'moon', 100, {}); orbitAround(g, 'moon', 150, { hue: 30 });
@@ -422,7 +474,7 @@ const BUILD = {
     view(0, 0, 5200);
   },
   rings() {
-    const g = addBody(makeBody('ringed', 0, 0, 0, 0, { m: 900, name: 'Saturnine', rings: false }));
+    const g = addBody(makeBody('ringed', 0, 0, 0, 0, { m: 900, rs: GIANT_RS, name: 'Saturnine', rings: false }));
     belt(g, 88, 140, 460, { col: [225, 228, 236], col2: [[200, 214, 230], [236, 222, 196]], m0: .04, m1: .12 });
     orbitAround(g, 'moon', 165, { m: .9, name: 'Shepherd' });
     orbitAround(g, 'moon', 190, { m: 6, name: 'Icarus', v: .75, ang: -1.2, hue: -20 });
@@ -517,7 +569,7 @@ function setTxt(id, v) { const el = $(id); if (el._v !== v) { el.textContent = v
 function flightHud() {
   const s = W.map.get(UI.pilot);
   if (!s) { for (const id of ['#fvel', '#falt', '#fref', '#fhdg']) setTxt(id, '—'); setTxt('#fst', UI.leaving ? 'Ejected' : 'Respawning…'); $('#fthr').style.width = '0%'; return; }
-  const p = dominant(s.x, s.y, s, 0), vx = s.vx - (p ? p.vx : 0), vy = s.vy - (p ? p.vy : 0), v = Math.hypot(vx, vy);
+  const p = primaryOf(s.x, s.y, s, 0), vx = s.vx - (p ? p.vx : 0), vy = s.vy - (p ? p.vy : 0), v = Math.hypot(vx, vy);
   const r = p ? Math.hypot(s.x - p.x, s.y - p.y) : 0, alt = p ? Math.max(0, r - p.r - s.r) : 0;
   let st = 'Drifting';
   if (p) st = alt < 2 && v < .2 ? 'Landed' : v * v / 2 - SET.G * p.m / r < 0 ? 'In orbit' : 'Escaping';
@@ -572,7 +624,7 @@ function drawFlight(c) {
   for (let i = 0; i < 4; i++) { c.beginPath(); c.arc(x, y, R, i * TAU / 4 + .28, (i + 1) * TAU / 4 - .28); c.stroke(); }
   const ha = s.ang; c.fillStyle = 'rgba(255,255,255,.92)'; c.beginPath();
   c.moveTo(x + Math.cos(ha) * (R + 10), y + Math.sin(ha) * (R + 10)); c.lineTo(x + Math.cos(ha - .1) * (R + 3), y + Math.sin(ha - .1) * (R + 3)); c.lineTo(x + Math.cos(ha + .1) * (R + 3), y + Math.sin(ha + .1) * (R + 3)); c.fill();
-  const p = dominant(s.x, s.y, s, 0), vx = s.vx - (p ? p.vx : 0), vy = s.vy - (p ? p.vy : 0);
+  const p = primaryOf(s.x, s.y, s, 0), vx = s.vx - (p ? p.vx : 0), vy = s.vy - (p ? p.vy : 0);
   if (Math.hypot(vx, vy) > .03) {
     const va = Math.atan2(vy, vx), px = x + Math.cos(va) * R, py = y + Math.sin(va) * R;
     c.strokeStyle = 'rgba(255,209,102,.95)'; c.lineWidth = 1.6; c.beginPath(); c.arc(px, py, 4.5, 0, TAU); c.stroke();
@@ -587,7 +639,7 @@ function pilotTick(rdt) {
     Snd.thrust(false);
     if (!UI.respawn) UI.respawn = RT + 1500;
     if (UI.respawn && RT > UI.respawn) {
-      UI.respawn = 0; const L = UI.lastShip || { x: 0, y: 0 }, S = W.script, home = S && S.home ? W.map.get(S.home) : null, p = home || dominant(L.x, L.y, null, 0);
+      UI.respawn = 0; const L = UI.lastShip || { x: 0, y: 0 }, S = W.script, home = S && S.home ? W.map.get(S.home) : null, p = home || primaryOf(L.x, L.y, null, 0);
       s = p ? orbitAround(p, 'ship', p.r * 2.2 + 60, { name: genName('ship') }) : addBody(makeBody('ship', L.x, L.y, 0, 0));
       if (s) { s.ang = Math.atan2(s.vy - (p ? p.vy : 0), s.vx - (p ? p.vx : 0)); UI.pilot = s.id; cam.follow = s.id; flash(s.x, s.y, 40, [140, 220, 255], 30); }
     }
@@ -600,7 +652,7 @@ function pilotTick(rdt) {
   s.thr = lerp(s.thr, th ? (boost ? 1 : .65) : 0, .3); s.rthr = br; s.tx = 0; s.ty = 0;
   if (th) { s.tx = Math.cos(s.ang) * A; s.ty = Math.sin(s.ang) * A; if (Math.random() < (boost ? .9 : .6) && !UI.paused) burst(s.x - Math.cos(s.ang) * 10, s.y - Math.sin(s.ang) * 10, [150, 200, 255], 1, 1.4, { dir: s.ang + Math.PI, spread: .25, life: 22, vx: s.vx, vy: s.vy, hot: true, size: 1.4 }); }
   if (br) {
-    const p = dominant(s.x, s.y, s, 0), rx = s.vx - (p ? p.vx : 0), ry = s.vy - (p ? p.vy : 0), sp = Math.hypot(rx, ry);
+    const p = primaryOf(s.x, s.y, s, 0), rx = s.vx - (p ? p.vx : 0), ry = s.vy - (p ? p.vy : 0), sp = Math.hypot(rx, ry);
     const fdt = Math.max(.001, SPEEDS[UI.spd] * 60 * rdt), a = Math.min((boost ? .05 : .02) * 1.5 + Math.min(gl, 2), sp / fdt); // never brake past zero in one frame
     if (sp > 1e-4) { s.tx -= rx / sp * a; s.ty -= ry / sp * a; }
   }
@@ -692,7 +744,7 @@ function bodyAt(sx, sy) {
   return best;
 }
 function spawnVel(wx, wy, drag, m) {
-  const p = dominant(wx, wy, null, 0), dir = SET.orbitDir * (UI.keys.has('shift') ? -1 : 1);
+  const p = primaryOf(wx, wy, null, m || 0), dir = SET.orbitDir * (UI.keys.has('shift') ? -1 : 1);
   if (!drag) { if (UI.aorb && p) return circVel(wx, wy, p, dir, m); return { vx: p ? p.vx : 0, vy: p ? p.vy : 0 }; }
   return { vx: (p ? p.vx : 0) + drag[0], vy: (p ? p.vy : 0) + drag[1] };
 }
@@ -709,7 +761,7 @@ function spawnNow(wx, wy, vel) {
   if (!b) { toast('Object limit reached. Raise it in Settings.'); return null; }
   flash(wx, wy, b.r * 3 + 10, [255, 255, 255], 14); burst(wx, wy, bodyColor(b), 10, .5, { k: 'glow', life: 26, size: 1.2 });
   Snd.pop(); unlock('bigbang');
-  if (T.ship) { const p = dominant(wx, wy, b, 0); b.ang = Math.atan2(b.vy - (p ? p.vy : 0), b.vx - (p ? p.vx : 0)) || 0; startPilot(b); }
+  if (T.ship) { const p = primaryOf(wx, wy, b, 0); b.ang = Math.atan2(b.vy - (p ? p.vy : 0), b.vx - (p ? p.vx : 0)) || 0; startPilot(b); }
   if (W.bodies.length >= 500) unlock('crowd');
   return b;
 }
@@ -801,7 +853,7 @@ function endPtr(e) {
         const dt = Math.max(16, h[n - 1][0] - h[0][0]), sp = (UI.paused ? 1 : SPEEDS[UI.spd]) * .06;
         b.vx = (h[n - 1][1] - h[0][1]) / dt / sp; b.vy = (h[n - 1][2] - h[0][2]) / dt / sp;
         const v = Math.hypot(b.vx, b.vy); if (v > 25) { b.vx *= 25 / v; b.vy *= 25 / v; }
-      } else if (!TYPES[b.type].worm && !b.fixed) { const p = dominant(b.x, b.y, b, b.m); if (p && UI.aorb) { const v = circVel(b.x, b.y, p, SET.orbitDir, b.m); b.vx = v.vx; b.vy = v.vy; } else if (p) { b.vx = p.vx; b.vy = p.vy; } }
+      } else if (!TYPES[b.type].worm && !b.fixed) { const p = primaryOf(b.x, b.y, b, b.m); if (p && UI.aorb) { const v = circVel(b.x, b.y, p, SET.orbitDir, b.m); b.vx = v.vx; b.vy = v.vy; } else if (p) { b.vx = p.vx; b.vy = p.vy; } }
       if (b.fixed) { b.vx = 0; b.vy = 0; }
     }
   }
@@ -904,6 +956,8 @@ function drawPath(c, pts, col, dash) {
   for (let i = 0; i < pts.length; i += 2) { const [x, y] = w2s(pts[i], pts[i + 1]); i ? c.lineTo(x, y) : c.moveTo(x, y); }
   c.stroke(); c.setLineDash([]);
 }
+// The mass a prediction treats the body as: heavy non-stellar bodies follow the sphere-of-influence rule, everything else feels every heavy body.
+const predMass = (t, m) => TYPES[t].stellar ? -1 : TYPES[t].light || m < HEAVY ? 0 : m;   // -1: a star, which planets do not pull back
 function updatePredictions() {
   if (FL.on && !FL.out && UI.fN % 8 === 0) {
     const s = W.map.get(UI.pilot);
@@ -912,7 +966,7 @@ function updatePredictions() {
   const b = W.map.get(UI.sel);
   if (SET.predict && b && !TYPES[b.type].worm && !TYPES[b.type].mini && !b.fixed && (UI.fN % 10 === 0 || !UI.predSel)) {
     const o = orbitInfo(b), hor = o && o.bound ? clamp(o.period * 1.02, 60, 8000) : 2500;
-    UI.predSel = predict(b.x, b.y, b.vx, b.vy, 500, hor / 500, b);
+    UI.predSel = predict(b.x, b.y, b.vx, b.vy, 500, hor / 500, b, predMass(b.type, b.m));
   } else if (!b) UI.predSel = null;
   const d = UI.drag;
   if (UI.tool === 'spawn' && UI.mouse.in && !UI.pilot && !TYPES[UI.type].worm && (d ? d.k === 'spawn' : SET.predict)) {
@@ -920,10 +974,10 @@ function updatePredictions() {
     const key = Math.round(sx * cam.z) + ',' + Math.round(sy * cam.z) + ',' + (dv ? dv.map(v => v.toFixed(3)) : '-') + UI.aorb + UI.keys.has('shift');
     if ((key !== UI.psKey && RT - UI.psT > 60) || RT - UI.psT > 400) {
       UI.psKey = key; UI.psT = RT;
-      const v = dv ? spawnVel(sx, sy, dv, m) : spawnVel(sx, sy, null, m), p = dominant(sx, sy, null, 0);
+      const v = dv ? spawnVel(sx, sy, dv, m) : spawnVel(sx, sy, null, m), p = primaryOf(sx, sy, null, m);
       if (!dv && !UI.aorb) { UI.predSpawn = null; return; }
       let hor = 2500; if (p) { const r = Math.hypot(sx - p.x, sy - p.y), per = TAU * Math.sqrt(r * r * r / (SET.G * p.m)); hor = clamp(per * 1.02, 80, 7000); }
-      UI.predSpawn = predict(sx, sy, v.vx, v.vy, 400, hor / 400, null); UI.predSpawn.v = v;
+      UI.predSpawn = predict(sx, sy, v.vx, v.vy, 400, hor / 400, null, predMass(UI.type, m)); UI.predSpawn.v = v; UI.predSpawn.stab = TYPES[UI.type].stellar ? null : stabilityOf(sx, sy, m, null);
     }
   } else UI.predSpawn = null;
 }
@@ -966,7 +1020,7 @@ function drawOverlays(c) {
     for (const b of W.bodies) {
       if (b.dead) continue; const T = TYPES[b.type]; if (T.mini || T.bolt || (FL.on && b.id === UI.pilot)) continue;
       const sr = b.r * z, imp = b.id === UI.sel || b.id === UI.hover;
-      if (!imp && (!SET.labels || (sr < 5 && !(T.stellar && sr > 1.2) && !T.ship && !T.worm))) continue;
+      if (!imp && (!SET.labels || (sr < (PLANETS.has(b.type) || GIANTS.has(b.type) ? 2.5 : 5) && !(T.stellar && sr > 1.2) && !T.ship && !T.worm))) continue;
       const [x, y] = w2s(b.x, b.y); if (x < -50 || y < -50 || x > VW + 50 || y > VH + 50) continue;
       L.push([imp ? 1e9 : b.r, b, x, y, sr]);
     }
@@ -993,6 +1047,12 @@ function drawOverlays(c) {
         const a = Math.atan2(dy, dx); c.beginPath(); c.moveTo(x + dx + Math.cos(a) * 4, y + dy + Math.sin(a) * 4); c.lineTo(x + dx - Math.cos(a - .5) * 12, y + dy - Math.sin(a - .5) * 12); c.lineTo(x + dx - Math.cos(a + .5) * 12, y + dy - Math.sin(a + .5) * 12); c.fill();
         c.font = '600 13px Inter, sans-serif'; c.textAlign = 'left'; c.lineWidth = 3.5; c.strokeStyle = 'rgba(4,6,16,.85)'; const s = 'speed ' + (l / z * .01).toFixed(2); c.strokeText(s, x + dx + 12, y + dy - 10); c.fillStyle = '#ffd0c2'; c.fillText(s, x + dx + 12, y + dy - 10);
       }
+    }
+    const st = UI.predSpawn && UI.predSpawn.stab;
+    if (st && (UI.aorb || d) && !(d && dragVel(d))) {
+      c.font = '500 12px Inter, sans-serif'; c.textAlign = 'center'; c.lineWidth = 3.5; c.strokeStyle = 'rgba(4,6,16,.85)'; c.lineJoin = 'round';
+      const ty = y + Math.max(g.r * z, 6) + 20, txt = (st[0] === 2 ? 'Stable orbit' : st[1]);
+      c.strokeText(txt, x, ty); c.fillStyle = st[0] === 2 ? '#8ef0a8' : st[0] === 1 ? '#ffd166' : '#ff8a99'; c.fillText(txt, x, ty);
     }
   }
   if (['spray', 'erase', 'attract', 'repel'].includes(UI.tool) && UI.mouse.in) {
@@ -1056,6 +1116,19 @@ function render() {
   if (vign) { c.fillStyle = vign; c.fillRect(0, 0, VW, VH); }
   drawOverlays(c); drawFlight(c);
 }
+// Notice when a planet that was bound to a star gets flung out, and explain why once.
+function escapeWatch() {
+  let n = 0;
+  for (const b of W.heavy) {
+    if (b.dead || b._s || !(PLANETS.has(b.type) || GIANTS.has(b.type)) || ++n > 120) continue;
+    const o = orbitInfo(b); if (!o || !TYPES[o.p.type].stellar || TYPES[o.p.type].planetLook) { b.bound = 0; continue; }
+    if (o.bound) { b.bound = (b.bound || 0) + 1; continue; }
+    if (b.bound > 2 && o.r > o.p.r * 3) {
+      b.bound = 0; log(`${b.name} escaped ${o.p.name}’s gravity`, 'big'); unlock('fling');
+      if (!UI.flingHint && SET.pp) { UI.flingHint = true; laterToast('With “Planets pull on each other” on, planets packed close together sling each other out of orbit. Give them more room, or turn the setting off.', '', 1500); }
+    } else b.bound = 0;
+  }
+}
 function uiTick() {
   const st = W.lights.length, n = W.bodies.length;
   const s = `Objects <b>${n}</b> · Stars <b>${st}</b> · <b>${Math.round(fps)}</b> fps` + (UI.throttled ? ' · <b style="color:var(--warn)">sim capped</b>' : '') + (UI.paused ? ' · <b style="color:var(--acc2)">paused</b>' : '');
@@ -1066,6 +1139,7 @@ function uiTick() {
     for (const b of W.bodies) if (b.user && (b.type === 'terran' || b.type === 'ocean') && b.age > 200) { const T = tempAt(b.x, b.y, b); if (T >= 273 && T <= 323) { unlock('goldi'); break; } }
     if (n >= 500) unlock('crowd');
   }
+  if (UI.fN % 48 === 24) escapeWatch();
 }
 function frame(now) {
   requestAnimationFrame(frame);

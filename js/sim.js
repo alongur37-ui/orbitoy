@@ -1,9 +1,9 @@
 'use strict';
 /* ================= settings & world ================= */
-const SET_DEFAULT = { G: 1, coll: 'real', evo: true, tidal: true, climate: true, trails: true, trailLen: 150, grid: false, zones: false, labels: true, vectors: false, predict: true, cine: false, quality: 2, vol: .7, sound: true, music: false, maxBodies: 2500, orbitDir: 1 };
+const SET_DEFAULT = { G: 1, coll: 'real', evo: true, tidal: true, climate: true, trails: true, trailLen: 150, grid: false, zones: false, labels: true, vectors: false, predict: true, cine: false, quality: 2, vol: .7, sound: true, music: false, maxBodies: 2500, orbitDir: 1, pp: false, aging: true };
 const SET = Object.assign({}, SET_DEFAULT, store.get('settings', {}));
 const W = { bodies: [], parts: [], fx: [], time: 0, nid: 1, grpN: 1, map: new Map(), heavy: [], worms: [], sorted: [], lights: [], script: null, dirty: false, shake: 0 };
-const HEAVY = .5, EPS2 = 4, MAXP = 5000, YEAR = 1740, FLUX0 = 722500;
+const HEAVY = .5, EPS2 = 4, MAXP = 5000, YEAR = 2290, FLUX0 = 722500;   // one year = an Earth-like orbit at 1200 around a 13000 star
 const FORCE = { on: false, x: 0, y: 0, s: 1, R: 200 };
 let emit = () => {};
 
@@ -32,7 +32,7 @@ function makeBody(type, x, y, vx = 0, vy = 0, o = {}) {
 }
 function addBody(b) {
   if (!b || W.bodies.length >= SET.maxBodies) return null;
-  W.bodies.push(b); W.map.set(b.id, b); return b;
+  W.bodies.push(b); W.map.set(b.id, b); W.hillDirty = true; return b;
 }
 function compact() {
   if (!W.dirty) return;
@@ -40,7 +40,7 @@ function compact() {
   for (const b of W.bodies) { if (b.dead) W.map.delete(b.id); else keep.push(b); }
   W.bodies = keep; W.dirty = false;
 }
-function kill(b) { if (!b.dead) { b.dead = true; W.dirty = true; } }
+function kill(b) { if (!b.dead) { b.dead = true; W.dirty = true; W.hillDirty = true; } }
 
 /* ================= particles & effects ================= */
 function addPart(p) { if (W.parts.length < MAXP) W.parts.push(p); }
@@ -70,20 +70,24 @@ function computeAcc() {
     const b = B[i]; b.ax = b.tx; b.ay = b.ty;
     const T = TYPES[b.type];
     if (T.worm) { W.worms.push(b); b._h = false; continue; }
-    b._h = b.m >= HEAVY && !T.light; if (b._h) H.push(b);
+    b._h = b.m >= HEAVY && !T.light; b._s = !!T.stellar; if (b._h) H.push(b);
   }
-  const nh = H.length;
+  const nh = H.length, pp = SET.pp;
+  if (!pp && ((W.hillN = (W.hillN || 0) + 1) % 16 === 1 || W.hillDirty)) updateHill();
   for (let i = 0; i < nh; i++) {
     const a = H[i];
     for (let j = i + 1; j < nh; j++) {
-      const c = H[j], dx = c.x - a.x, dy = c.y - a.y, d2 = dx * dx + dy * dy + EPS2, inv = G / (d2 * Math.sqrt(d2));
+      const c = H[j], dx = c.x - a.x, dy = c.y - a.y, d2 = dx * dx + dy * dy + EPS2;
+      if (!pp && !a._s && !c._s && d2 > a._hr * a._hr && d2 > c._hr * c._hr) continue;
+      const inv = G / (d2 * Math.sqrt(d2));
+      if (!pp && a._s !== c._s) { if (a._s) { c.ax -= dx * inv * a.m; c.ay -= dy * inv * a.m; } else { a.ax += dx * inv * c.m; a.ay += dy * inv * c.m; } continue; }
       a.ax += dx * inv * c.m; a.ay += dy * inv * c.m; c.ax -= dx * inv * a.m; c.ay -= dy * inv * a.m;
     }
   }
   for (let i = 0; i < B.length; i++) {
     const b = B[i]; if (b._h || b.fixed) continue;
     let ax = 0, ay = 0;
-    for (let j = 0; j < nh; j++) { const h = H[j], dx = h.x - b.x, dy = h.y - b.y, d2 = dx * dx + dy * dy + EPS2, inv = G * h.m / (d2 * Math.sqrt(d2)); ax += dx * inv; ay += dy * inv; }
+    for (let j = 0; j < nh; j++) { const h = H[j], dx = h.x - b.x, dy = h.y - b.y, d2 = dx * dx + dy * dy + EPS2; if (!pp && !h._s && d2 > h._hr * h._hr) continue; const inv = G * h.m / (d2 * Math.sqrt(d2)); ax += dx * inv; ay += dy * inv; }
     b.ax += ax; b.ay += ay;
   }
   let lim = .25;
@@ -294,7 +298,7 @@ function supernova(b, kind) {
   let rem = null;
   if (kind !== 'ia') {
     let type = 'white', rm = m * .55;
-    if (m >= 40000 || T.key === 'neutron') { type = 'blackhole'; rm = m * .45; }
+    if (m >= 40000 || T.key === 'neutron' || T.key === 'magnetar') { type = 'blackhole'; rm = m * .45; }
     else if (m >= 14000) { type = 'neutron'; rm = Math.min(m * .5, 18000); }
     rem = addBody(makeBody(type, x, y, b.vx, b.vy, { m: rm, name: b.name + ' remnant' }));
   }
@@ -381,13 +385,15 @@ function evolve(b) {
     else if (PLANETS.has(t) && m >= 140) n = (t === 'ice' || t === 'ocean') ? 'icegiant' : 'gas';
     else if (GIANTS.has(t) && m >= 1200) { n = 'brown'; ev = 'brown'; }
     else if (t === 'brown' && m >= 2500) { n = 'red'; ev = 'ignite'; }
-    else if (t === 'red' && m >= 6000) n = 'yellow';
+    else if (t === 'red' && m >= 4500) n = 'orange';
+    else if (t === 'orange' && m >= 6000) n = 'yellow';
+    else if (t === 'protostar' && m >= 20000) n = 'blue';
     else if (t === 'yellow' && m >= 15000) n = 'blue';
     else if (t === 'blue' && m >= 45000) { supernova(b, 'core'); return; }
     else if (t === 'white' && m >= 14000) { supernova(b, 'ia'); return; }
-    else if (t === 'neutron' && m >= 25000) { n = 'blackhole'; ev = 'collapse'; }
+    else if ((t === 'neutron' || t === 'magnetar') && m >= 25000) { n = 'blackhole'; ev = 'collapse'; }
     if (!n) return;
-    setType(b, n);
+    setType(b, n); if (TYPES[n].stellar) b.age = 0;
     const col = hueRot(TYPES[n].col, b.hue);
     flash(b.x, b.y, b.r * 8, col, 40); shock(b.x, b.y, b.r * 6, col, 70, 2);
     if (ev === 'ignite') { burst(b.x, b.y, col, 120, 3, { k: 'glow', hot: true, life: 90, size: 3 }); W.shake += 10; }
@@ -475,6 +481,53 @@ const lumOf = b => TYPES[b.type].lum * Math.pow(b.m / TYPES[b.type].m, 1.5);
 function fluxAt(x, y, skip) { let f = 0; for (const s of W.lights) { if (s === skip) continue; const d2 = (s.x - x) ** 2 + (s.y - y) ** 2 + 1; f += lumOf(s) * FLUX0 / d2; } return f; }
 function tempAt(x, y, skip) { const f = fluxAt(x, y, skip); return f <= 0 ? 3 : Math.max(3, 288 * Math.pow(f, .25)); }
 function hzOf(s) { const L = lumOf(s); return [850 * Math.sqrt(L) * (288 / 323) ** 2, 850 * Math.sqrt(L) * (288 / 273) ** 2]; }
+// Sphere-of-influence gravity (the default; "Planets pull on each other" turns on full N-body): stars pull
+// everything, but a planet or moon only pulls bodies inside its own Hill sphere (its moons, or something passing
+// close). Small bodies follow the same rule, so a moon feels its own planet and the stars, not the neighbours.
+// Planets on separate orbits then stop tugging each other out of the system, as in the real one.
+// Stars are not pulled back by planets in this mode: their wobble would jolt every planet, and in full N-body
+// the planets' own mutual pulls cancel most of that out. Stars still pull each other normally.
+function updateHill() {
+  W.hillDirty = false;
+  for (const b of W.heavy) { if (b._s) { b._hr = Infinity; continue; } const q = dominant(b.x, b.y, b, b.m * 1.0001); b._hr = q ? Math.hypot(b.x - q.x, b.y - q.y) * Math.cbrt(b.m / (3 * q.m)) : Infinity; }
+}
+// The body a point orbits: start from the strongest pull, then step up to that body's own primary while the
+// point lies outside its Hill sphere (sphere of influence). Without this, a spot just past Saturn would be
+// handed to Saturn even though the Sun is what holds anything placed there.
+function primaryOf(x, y, skip, minM = 0) {
+  let p = dominant(x, y, skip, minM);
+  for (let k = 0; p && k < 6; k++) {
+    const q = dominant(p.x, p.y, p, p.m * 1.0001); if (!q) break;
+    const rH = Math.hypot(p.x - q.x, p.y - q.y) * Math.cbrt(p.m / (3 * q.m));
+    if (Math.hypot(x - p.x, y - p.y) <= rH) break;
+    p = q;
+  }
+  return p;
+}
+function hillOf(p) { const q = dominant(p.x, p.y, p, p.m * 1.0001); return q ? { q, r: Math.hypot(p.x - q.x, p.y - q.y) * Math.cbrt(p.m / (3 * q.m)) } : null; }
+// How safe an orbit is. A moon is compared with the edge of its planet's sphere of influence; a planet with the
+// mutual Hill radius of each neighbour around the same star (below about 2.6 they scatter each other quickly).
+function stabilityOf(x, y, m, skip) {
+  const p = primaryOf(x, y, skip, m); if (!p) return null;
+  const r = Math.hypot(x - p.x, y - p.y), P = TYPES[p.type];
+  if (!P.stellar || P.planetLook) {
+    const h = hillOf(p); if (!h) return [2, 'Stable'];
+    const f = r / h.r;
+    return f < .42 ? [2, 'Stable'] : f < .6 ? [1, 'Marginal · near the edge of ' + p.name + '’s pull'] : [0, 'Unstable · ' + h.q.name + ' will pull it away'];
+  }
+  let worst = Infinity, who = null, n = 0;
+  for (const o of W.heavy) {
+    if (o === skip || o === p || o.dead || o._s || ++n > 160) continue;
+    const ro = Math.hypot(o.x - p.x, o.y - p.y); if (ro < p.r) continue;
+    if (dominant(o.x, o.y, o, o.m) !== p && primaryOf(o.x, o.y, o, o.m) !== p) continue;
+    // full gravity: spacing in mutual Hill radii; sphere mode: spacing compared with the larger sphere of influence
+    const d = SET.pp ? Math.abs(r - ro) / ((r + ro) / 2 * Math.cbrt((m + o.m) / (3 * p.m))) : Math.abs(r - ro) / Math.max(ro * Math.cbrt(o.m / (3 * p.m)), r * Math.cbrt(m / (3 * p.m)));
+    if (d < worst) { worst = d; who = o; }
+  }
+  if (!who) return [2, 'Stable'];
+  if (!SET.pp) return worst >= 1.6 ? [2, 'Stable'] : worst >= 1 ? [1, 'Marginal · passes near ' + who.name] : [0, 'Unstable · crosses ' + who.name + '’s sphere of influence'];
+  return worst >= 4 ? [2, 'Stable'] : worst >= 2.6 ? [1, 'Marginal · close to ' + who.name] : [0, 'Unstable · too close to ' + who.name];
+}
 function dominant(x, y, skip, minM = 0) {
   let best = null, bf = 0;
   for (const h of W.heavy) {
@@ -489,24 +542,24 @@ function circVel(x, y, p, dir = 1, m = 0) {
   return { vx: p.vx - dy / d * v, vy: p.vy + dx / d * v };
 }
 function orbitInfo(b) {
-  const p = dominant(b.x, b.y, b, b.m); if (!p) return null;
+  const p = primaryOf(b.x, b.y, b, b.m); if (!p) return null;
   const rx = b.x - p.x, ry = b.y - p.y, vx = b.vx - p.vx, vy = b.vy - p.vy, r = Math.hypot(rx, ry), v2 = vx * vx + vy * vy;
   const mu = SET.G * (p.m + b.m), E = v2 / 2 - mu / r, h = rx * vy - ry * vx;
   const e = Math.sqrt(Math.max(0, 1 + 2 * E * h * h / (mu * mu)));
   const a = E < 0 ? -mu / (2 * E) : Infinity, period = E < 0 ? TAU * Math.sqrt(a * a * a / mu) : Infinity;
   return { p, r, e, a, period, bound: E < 0, v: Math.sqrt(v2) };
 }
-function predict(x, y, vx, vy, steps, dt, skip) {
+function predict(x, y, vx, vy, steps, dt, skip, mass = 0) {
   let H = W.heavy.filter(h => h !== skip && !h.dead);
   if (H.length > 40) H = H.slice().sort((a, c) => c.m - a.m).slice(0, 40);
   const n = H.length, X = new Float64Array(n), Y = new Float64Array(n), VX = new Float64Array(n), VY = new Float64Array(n), M = new Float64Array(n), R = new Float64Array(n), AX = new Float64Array(n), AY = new Float64Array(n);
-  const F = new Uint8Array(n);
+  const F = new Uint8Array(n), Q = H.map(h => h._s), HR = H.map(h => h._hr ?? Infinity), soi = !SET.pp;
   H.forEach((h, i) => { X[i] = h.x; Y[i] = h.y; VX[i] = h.vx; VY[i] = h.vy; M[i] = h.m; R[i] = h.r; F[i] = h.fixed || h.held ? 1 : 0; });
   const G = SET.G, pts = [x, y]; let ax = 0, ay = 0, hit = null;
   const acc = () => {
     AX.fill(0); AY.fill(0);
-    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const dx = X[j] - X[i], dy = Y[j] - Y[i], d2 = dx * dx + dy * dy + EPS2, inv = G / (d2 * Math.sqrt(d2)); AX[i] += dx * inv * M[j]; AY[i] += dy * inv * M[j]; AX[j] -= dx * inv * M[i]; AY[j] -= dy * inv * M[i]; }
-    ax = 0; ay = 0; for (let i = 0; i < n; i++) { const dx = X[i] - x, dy = Y[i] - y, d2 = dx * dx + dy * dy + EPS2, inv = G * M[i] / (d2 * Math.sqrt(d2)); ax += dx * inv; ay += dy * inv; }
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const dx = X[j] - X[i], dy = Y[j] - Y[i], d2 = dx * dx + dy * dy + EPS2; if (soi && !Q[i] && !Q[j] && d2 > HR[i] * HR[i] && d2 > HR[j] * HR[j]) continue; const inv = G / (d2 * Math.sqrt(d2)); if (!(soi && Q[i] && !Q[j])) { AX[i] += dx * inv * M[j]; AY[i] += dy * inv * M[j]; } if (!(soi && Q[j] && !Q[i])) { AX[j] -= dx * inv * M[i]; AY[j] -= dy * inv * M[i]; } }
+    ax = 0; ay = 0; for (let i = 0; i < n; i++) { const dx = X[i] - x, dy = Y[i] - y, d2 = dx * dx + dy * dy + EPS2; if (soi && !Q[i] && (mass < 0 || d2 > HR[i] * HR[i])) continue; const inv = G * M[i] / (d2 * Math.sqrt(d2)); ax += dx * inv; ay += dy * inv; }
   };
   acc();
   const every = Math.max(1, Math.round(steps / 300));
@@ -530,6 +583,7 @@ function tickBodies(dt, trailMin) {
   W.climN = (W.climN || 0) + 1; const doClim = climateOn && W.climN % 20 === 0;
   for (const b of W.bodies) {
     b.rot += b.spin * dt; b.age += dt;
+    if (SET.aging && SET.evo && dt > 0 && TYPES[b.type].life && b.age > TYPES[b.type].life * YEAR && !b.dead) ageStar(b);
     if (b.heat > 0) b.heat = Math.max(0, b.heat - dt * .0025);
     if (b.feed > 0) b.feed = Math.max(0, b.feed - dt * .004);
     if (SET.trails && dt > 0) {
@@ -562,7 +616,7 @@ function climate(b, dt) {
 const r2 = v => Math.round(v * 100) / 100, r5 = v => Math.round(v * 1e5) / 1e5;
 function serWorld() {
   return {
-    v: 1, time: r2(W.time), nid: W.nid, grpN: W.grpN, script: W.script,
+    v: 2, time: r2(W.time), nid: W.nid, grpN: W.grpN, script: W.script,
     bodies: W.bodies.filter(b => !b.dead && TYPES[b.type] && !TYPES[b.type].bolt).map(b => {
       const o = { id: b.id, t: b.type, n: b.name, x: r2(b.x), y: r2(b.y), vx: r5(b.vx), vy: r5(b.vy), m: r5(b.m), s: b.seed, h: r2(b.hue), sp: r5(b.spin), ro: r2(b.rot) };
       if (b.fixed && !TYPES[b.type].worm) o.f = 1; if (b.user) o.u = 1; if (b.link) o.l = b.link; if (b.col) o.c = b.col.map(Math.round);
@@ -579,9 +633,43 @@ function loadWorld(d) {
     if (!TYPES[o.t]) continue;
     const opts = { id: o.id, name: o.n, m: o.m, seed: o.s, hue: o.h, spin: o.sp, rot: o.ro, fixed: !!o.f, user: !!o.u, link: o.l, col: o.c, heat: o.ht, ang: o.a, foe: !!o.fo, age: o.ag, rs: o.rs };
     if (o.rg !== undefined) opts.rings = o.rg || false;
+    if ((d.v || 1) < 2 && GIANTS.has(o.t) && !o.rs) opts.rs = GIANT_RS;   // giants got lighter (same size) in v2
     const b = makeBody(o.t, o.x, o.y, o.vx, o.vy, opts);
     if (o.g) { b.grp = o.g; b.grpT = o.gt; }
     addBody(b);
   }
   computeAcc(); updateLights();
+}
+
+/* ================= stellar life cycle ================= */
+// The next stage of a star's life: protostars ignite, Sun-like stars swell into red giants and then shed a
+// planetary nebula around a white dwarf, massive stars become red supergiants and end in a supernova.
+function ageStar(b) {
+  const t = b.type, m = b.m;
+  if (t === 'protostar') return starStage(b, m < 4500 ? 'red' : m < 6500 ? 'orange' : m < 15000 ? 'yellow' : 'blue', 'born');
+  if (t === 'orange' || t === 'yellow') return starStage(b, 'redgiant', 'giant');
+  if (t === 'blue') return starStage(b, 'supergiant', 'supergiant');
+  if (t === 'redgiant') return nebula(b);
+  if (t === 'supergiant') { supernova(b, 'core'); return true; }
+  return false;
+}
+function starStage(b, n, ev) {
+  const from = b.type; setType(b, n); b.age = 0; const col = hueRot(TYPES[n].col, b.hue);
+  flash(b.x, b.y, b.r * 2.5, col, 60); shock(b.x, b.y, b.r * 2.2, col, 90, 2.5); W.shake += 6;
+  if (ev === 'born') burst(b.x, b.y, col, 160, 3, { k: 'glow', hot: true, life: 90, size: 2.5 });
+  emit('evolve', { b, from, to: n, ev });
+  return true;
+}
+function nebula(b) {
+  const T = TYPES[b.type], col = hueRot(T.col, b.hue), x = b.x, y = b.y, r = b.r;
+  kill(b);
+  const wd = addBody(makeBody('white', x, y, b.vx, b.vy, { m: b.m * .6, name: b.name, hue: 0 }));
+  const cols = [[110, 215, 255], [255, 110, 170], [150, 255, 205], [255, 190, 120]];
+  for (let i = 0; i < 380; i++) {
+    const a = rand(0, TAU), s = rand(.7, 1.8), c = mixc(pick(cols), col, .15), d = r * rand(.85, 1);
+    addPart({ k: 'glow', x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, vx: b.vx + Math.cos(a) * s, vy: b.vy + Math.sin(a) * s, life: 0, max: rand(280, 480), s: r * rand(.025, .05), col: c, g: false, dr: .996, grow: r * .00012 });
+  }
+  shock(x, y, r * 3, [170, 225, 255], 150, 3); flash(x, y, r * 2.5, [210, 240, 255], 50); W.shake += 8;
+  emit('nebula', { b, wd });
+  return true;
 }
