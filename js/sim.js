@@ -8,6 +8,8 @@ const FORCE = { on: false, x: 0, y: 0, s: 1, R: 200 };
 let emit = () => {};
 
 const radiusOf = (type, m) => { const T = TYPES[type]; return T.fixedR || T.K * Math.cbrt(Math.max(m, 1e-4)); };
+// rs: per-body size factor (a low-density, puffy world looks bigger than its mass alone suggests)
+const rOf = b => radiusOf(b.type, b.m) * (b.rs || 1);
 const bodyColor = b => b.col || hueRot(TYPES[b.type].col, b.hue || 0);
 
 function makeBody(type, x, y, vx = 0, vy = 0, o = {}) {
@@ -19,10 +21,10 @@ function makeBody(type, x, y, vx = 0, vy = 0, o = {}) {
     seed: o.seed ?? ((Math.random() * 1e9) | 0), hue: o.hue ?? (T.hueVar ? rand(-T.hueVar, T.hueVar) : 0),
     age: o.age || 0, heat: o.heat || 0, fixed: !!o.fixed || !!T.worm, user: !!o.user, grp: o.grp || 0, grpT: o.grpT || 0,
     ign: 0, ignT: 0, wcd: 0, link: o.link || 0, ang: o.ang || 0, col: o.col || null, feed: 0, cl: 0, foe: !!o.foe,
-    trail: [], tex: null, texBusy: false, dead: false, held: false, tx: 0, ty: 0, thr: 0
+    trail: [], tex: null, texBusy: false, dead: false, held: false, tx: 0, ty: 0, thr: 0, rs: o.rs || 1
   };
   if (W.nid <= b.id) W.nid = b.id + 1;
-  b.r = radiusOf(type, b.m);
+  b.r = rOf(b);
   if (T.lumpy) makeShape(b);
   if (o.rings !== undefined ? o.rings : T.rings) b.rings = (o.rings && typeof o.rings === 'object') ? o.rings : makeRings(b);
   if (T.bh) { const r = mulberry32(b.seed); b.disk = { tilt: .26 + r() * .1, ang: (r() - .5) * .6 }; }
@@ -180,7 +182,7 @@ function absorb(big, sm, vrel) {
     big.vx = (big.vx * big.m + sm.vx * sm.m) / M; big.vy = (big.vy * big.m + sm.vy * sm.m) / M;
     big.x = (big.x * big.m + sm.x * sm.m) / M; big.y = (big.y * big.m + sm.y * sm.m) / M;
   }
-  big.m = M; big.r = radiusOf(big.type, M); kill(sm);
+  big.m = M; big.r = rOf(big); kill(sm);
   const sc = bodyColor(sm);
   if (Tb.bh) {
     spiralInto(big, sm, clamp(Math.round(6 + sm.r * 2.5), 6, Ts.stellar ? 220 : 60), Ts.stellar ? hueRot(Ts.col, sm.hue) : [255, 170, 90]);
@@ -208,7 +210,7 @@ function absorb(big, sm, vrel) {
 function crater(big, sm, vrel) {
   const I = impactFx(big, sm, vrel), keep = .3, M = big.m + sm.m * keep;
   if (!big.fixed && !big.held) { big.vx = (big.vx * big.m + sm.vx * sm.m * keep) / M; big.vy = (big.vy * big.m + sm.vy * sm.m * keep) / M; }
-  big.m = M; big.r = radiusOf(big.type, M); big.heat = Math.min(1.6, big.heat + clamp(I.E / (big.m * .25), 0, 1.2));
+  big.m = M; big.r = rOf(big); big.heat = Math.min(1.6, big.heat + clamp(I.E / (big.m * .25), 0, 1.2));
   const n = clamp(Math.round(3 + Math.sqrt(sm.m) * 1.5), 3, 12), room = SET.maxBodies - W.bodies.length, g = W.grpN++, col = bodyColor(sm);
   const vesc = Math.sqrt(2 * SET.G * big.m / big.r), base = Math.atan2(I.ny, I.nx);
   kill(sm);
@@ -362,7 +364,7 @@ function boltHit(bolt, o) {
 
 /* ================= evolution ================= */
 function setType(b, n) {
-  b.type = n; b.r = radiusOf(n, b.m); b.tex = null; b.texBusy = false; const T = TYPES[n];
+  b.type = n; b.r = rOf(b); b.tex = null; b.texBusy = false; const T = TYPES[n];
   if (T.lumpy && !b.shape) makeShape(b);
   if (!T.lumpy) b.shape = null;
   if (T.stellar && !T.planetLook) b.rings = null;
@@ -432,12 +434,12 @@ function disrupt(b, h) {
   emit('tidal', { b, h });
 }
 function spaghetti(b, h) {
-  kill(b); h.m += b.m * .6; h.r = radiusOf(h.type, h.m); h.feed = Math.min(1.5, h.feed + .6);
+  kill(b); h.m += b.m * .6; h.r = rOf(h); h.feed = Math.min(1.5, h.feed + .6);
   spiralInto(h, b, clamp(Math.round(30 + b.r * 4), 30, 160), bodyColor(b));
   emit('spaghetti', { b, h });
 }
 function tde(s, h) {
-  kill(s); h.m += s.m * .5; h.r = radiusOf(h.type, h.m); h.feed = 1.5;
+  kill(s); h.m += s.m * .5; h.r = rOf(h); h.feed = 1.5;
   const col = hueRot(TYPES[s.type].col, s.hue);
   spiralInto(h, s, 320, col);
   burst(s.x, s.y, col, 140, 1.5, { k: 'glow', hot: true, life: 160, size: 3, vx: s.vx * .6, vy: s.vy * .6, dr: .995 });
@@ -565,7 +567,7 @@ function serWorld() {
       const o = { id: b.id, t: b.type, n: b.name, x: r2(b.x), y: r2(b.y), vx: r5(b.vx), vy: r5(b.vy), m: r5(b.m), s: b.seed, h: r2(b.hue), sp: r5(b.spin), ro: r2(b.rot) };
       if (b.fixed && !TYPES[b.type].worm) o.f = 1; if (b.user) o.u = 1; if (b.link) o.l = b.link; if (b.col) o.c = b.col.map(Math.round);
       if (b.rings && !TYPES[b.type].rings) o.rg = b.rings; else if (!b.rings && TYPES[b.type].rings) o.rg = 0;
-      if (b.heat) o.ht = r2(b.heat); if (b.ang) o.a = r2(b.ang); if (b.grp && b.grpT > W.time) { o.g = b.grp; o.gt = r2(b.grpT); } if (b.foe) o.fo = 1; if (b.age) o.ag = Math.round(b.age);
+      if (b.heat) o.ht = r2(b.heat); if (b.ang) o.a = r2(b.ang); if (b.grp && b.grpT > W.time) { o.g = b.grp; o.gt = r2(b.grpT); } if (b.foe) o.fo = 1; if (b.age) o.ag = Math.round(b.age); if (b.rs && b.rs !== 1) o.rs = r2(b.rs);
       return o;
     })
   };
@@ -575,7 +577,7 @@ function loadWorld(d) {
   W.time = d.time || 0; W.nid = d.nid || 1; W.grpN = d.grpN || 1; W.script = d.script || null;
   for (const o of d.bodies || []) {
     if (!TYPES[o.t]) continue;
-    const opts = { id: o.id, name: o.n, m: o.m, seed: o.s, hue: o.h, spin: o.sp, rot: o.ro, fixed: !!o.f, user: !!o.u, link: o.l, col: o.c, heat: o.ht, ang: o.a, foe: !!o.fo, age: o.ag };
+    const opts = { id: o.id, name: o.n, m: o.m, seed: o.s, hue: o.h, spin: o.sp, rot: o.ro, fixed: !!o.f, user: !!o.u, link: o.l, col: o.c, heat: o.ht, ang: o.a, foe: !!o.fo, age: o.ag, rs: o.rs };
     if (o.rg !== undefined) opts.rings = o.rg || false;
     const b = makeBody(o.t, o.x, o.y, o.vx, o.vy, opts);
     if (o.g) { b.grp = o.g; b.grpT = o.gt; }

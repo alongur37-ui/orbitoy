@@ -231,7 +231,7 @@ const ACT = {
   look(b) { pushUndo(); b.seed = (Math.random() * 1e9) | 0; b.tex = null; if (b.shape) makeShape(b); if (b.rings) b.rings = makeRings(b); },
   clone(b) {
     pushUndo(); const p = dominant(b.x, b.y, b, b.m), a = Math.random() * TAU, d = b.r * 3 + 20;
-    const c = addBody(makeBody(b.type, b.x + Math.cos(a) * d, b.y + Math.sin(a) * d, b.vx, b.vy, { m: b.m, hue: b.hue, user: true, col: b.col, rings: b.rings ? JSON.parse(JSON.stringify(b.rings)) : false }));
+    const c = addBody(makeBody(b.type, b.x + Math.cos(a) * d, b.y + Math.sin(a) * d, b.vx, b.vy, { m: b.m, rs: b.rs, hue: b.hue, user: true, col: b.col, rings: b.rings ? JSON.parse(JSON.stringify(b.rings)) : false }));
     if (c && p) { const h = (b.x - p.x) * (b.vy - p.vy) - (b.y - p.y) * (b.vx - p.vx), v = circVel(c.x, c.y, p, Math.sign(h) || 1, c.m); c.vx = v.vx; c.vy = v.vy; }
     if (c) { openInsp(c); Snd.pop(); }
   },
@@ -366,21 +366,24 @@ $('#modal').addEventListener('click', e => {
 function zeroMomentum() { let px = 0, py = 0, M = 0; for (const b of W.bodies) { if (b.fixed || TYPES[b.type].light) continue; px += b.vx * b.m; py += b.vy * b.m; M += b.m; } if (!M) return; for (const b of W.bodies) { if (b.fixed) continue; b.vx -= px / M; b.vy -= py / M; } }
 function view(x, y, span) { cam.follow = 0; cam.tx = x; cam.ty = y; cam.tz = Math.min(VW, VH) / span; }
 function belt(p, r0, r1, n, o = {}) {
-  for (let i = 0; i < n; i++) { const d = rand(r0, r1); orbitAround(p, o.type || 'asteroid', d, { m: rand(o.m0 || .12, o.m1 || .4), col: o.col ? mixc(o.col, pick(o.col2 || [o.col]), Math.random()) : undefined, v: 1 + rand(-(o.jit || .01), o.jit || .01), hue: rand(-15, 15) }); }
+  for (let i = 0; i < n; i++) { const d = rand(r0, r1); orbitAround(p, o.type || 'asteroid', d, { m: rand(o.m0 || .12, o.m1 || .4), rs: o.rs, col: o.col ? mixc(o.col, pick(o.col2 || [o.col]), Math.random()) : undefined, v: 1 + rand(-(o.jit || .01), o.jit || .01), hue: rand(-15, 15) }); }
 }
 const BUILD = {
   solar() {
-    const s = addBody(makeBody('yellow', 0, 0, 0, 0, { name: 'Sol Prime', hue: 0 }));
-    orbitAround(s, 'lava', 330, { name: 'Ember' }); orbitAround(s, 'toxic', 540, { name: 'Veil' });
-    const e = orbitAround(s, 'terran', 850, { name: 'Gaia', hue: 0, m: 60 }); orbitAround(e, 'moon', 36, { name: 'Luna' });
-    const r = orbitAround(s, 'rocky', 1150, { name: 'Rust' }); orbitAround(r, 'asteroid', 34, { name: 'Pebble', m: .2 });
-    belt(s, 1380, 1600, 170);
-    const g = orbitAround(s, 'gas', 2150, { name: 'Jovan' }); [95, 140, 195, 265].forEach((d, i) => orbitAround(g, 'moon', d, { m: [2, 3, 1.5, 4][i], hue: [-30, 10, 40, 0][i] }));
-    const rg = orbitAround(s, 'ringed', 2900, { name: 'Halo' }); orbitAround(rg, 'moon', 110, {}); orbitAround(rg, 'moon', 160, { m: 1.6, hue: 30 });
-    const ig = orbitAround(s, 'icegiant', 3600, { name: 'Glacia' }); orbitAround(ig, 'moon', 80, { hue: -40 });
-    orbitAround(s, 'ice', 4100, { name: 'Frost' });
-    orbitAround(s, 'comet', 3400, { name: 'Wanderer', v: .4 });
-    zeroMomentum(); view(0, 0, 2000);
+    // Planet masses are small fractions of the star's (0.02-0.3%), neighbours sit several Hill radii apart and off
+    // each other's strong resonances, so the system stays orderly. rs keeps the light worlds as big on screen as usual.
+    const s = addBody(makeBody('yellow', 0, 0, 0, 0, { name: 'Sol Prime', hue: 0, m: 13000 }));
+    orbitAround(s, 'lava', 450, { name: 'Ember', m: 3, rs: 2 });
+    orbitAround(s, 'toxic', 720, { name: 'Veil', m: 4, rs: 2 });
+    const e = orbitAround(s, 'terran', 1200, { name: 'Gaia', hue: 0, m: 40, rs: 1.1 }); orbitAround(e, 'moon', 36, { name: 'Luna', m: 1 });
+    const r = orbitAround(s, 'rocky', 2000, { name: 'Rust', m: 3, rs: 1.7 }); orbitAround(r, 'asteroid', 25, { name: 'Pebble', m: .2 });
+    orbitAround(s, 'ice', 2700, { name: 'Frost', m: 2, rs: 2.1 });
+    belt(s, 3250, 3650, 170, { m0: .015, m1: .05, rs: 1.9, jit: .004 });
+    const g = orbitAround(s, 'gas', 5200, { name: 'Jovan', m: 40, rs: 2.1 }); [74, 98, 124, 150].forEach((d, i) => orbitAround(g, 'moon', d, { m: .45, rs: 1.4, hue: [-30, 10, 40, 0][i] }));
+    const rg = orbitAround(s, 'ringed', 8800, { name: 'Halo', m: 30, rs: 2.15 }); orbitAround(rg, 'moon', 115, { m: .45, rs: 1.4 }); orbitAround(rg, 'moon', 160, { m: .45, rs: 1.4, hue: 30 });
+    const ig = orbitAround(s, 'icegiant', 13500, { name: 'Glacia', m: 15, rs: 2.2 }); orbitAround(ig, 'moon', 85, { m: .45, rs: 1.4, hue: -40 });
+    orbitAround(s, 'comet', 6800, { name: 'Wanderer', v: .4 });
+    zeroMomentum(); view(0, 0, 2900);
   },
   binary() {
     const A = addBody(makeBody('blue', -91, 0, 0, -.75, { name: 'Aster' })), B = addBody(makeBody('red', 609, 0, 0, 4.98, { name: 'Brann' }));
@@ -885,7 +888,7 @@ $('#iclose').addEventListener('click', closeInsp);
 $('#ibtns').addEventListener('click', e => { const t = e.target.closest('button'); const b = W.map.get(UI.sel); if (!t || !b) return; Snd.click(); ACT[t.dataset.a](b); if (W.map.get(UI.sel)) fillInsp(true); });
 $('#iname').addEventListener('input', e => { const b = W.map.get(UI.sel); if (b) b.name = e.target.value.slice(0, 28) || b.name; });
 for (const id of ['#imass', '#ihue']) { $(id).addEventListener('pointerdown', () => pushUndo()); $(id).addEventListener('keydown', () => { if (!$(id)._u) { pushUndo(); $(id)._u = 1; setTimeout(() => $(id)._u = 0, 1500); } }); }
-$('#imass').addEventListener('input', e => { const b = W.map.get(UI.sel); if (!b) return; b.m = Math.pow(10, +e.target.value); b.r = radiusOf(b.type, b.m); fillInsp(false); });
+$('#imass').addEventListener('input', e => { const b = W.map.get(UI.sel); if (!b) return; b.m = Math.pow(10, +e.target.value); b.r = rOf(b); fillInsp(false); });
 $('#ihue').addEventListener('input', e => { const b = W.map.get(UI.sel); if (!b) return; b.hue = +e.target.value; b.tex = null; if (b.col) b.col = null; if (b.rings) b.rings = makeRings(b); fillInsp(false); UI.ipvT = 0; });
 $('#mcv').addEventListener('pointerdown', e => {
   const r = e.target.getBoundingClientRect(), M = UI.mm; if (!M) return;
